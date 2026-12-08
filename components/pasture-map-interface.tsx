@@ -23,12 +23,13 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, Leaf, Plus, AlertCircle, Building2, Search } from "lucide-react"
+import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, Leaf, Plus, AlertCircle, Building2, Search, Upload } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
 import { hasValidCoordinates } from "@/lib/farm-location"
 import { normalizeCoordinateRing, parseCoordinateSearch } from "@/lib/coordinate-format"
 import { calculateUsefulArea, sumHectares } from "@/lib/pasture-area"
+import KmlPastureImportDialog, { type StagedKmlPasture } from "@/components/kml-pasture-import-dialog"
 
 interface Pasture {
   id: string
@@ -237,6 +238,7 @@ export default function PastureMapInterface() {
   const [mapSearchTerm, setMapSearchTerm] = useState("")
   const [mapSearchError, setMapSearchError] = useState<string | null>(null)
   const [searchingMap, setSearchingMap] = useState(false)
+  const [isKmlImportDialogOpen, setIsKmlImportDialogOpen] = useState(false)
   
   // Dialog states
   const [isOcupacaoDialogOpen, setIsOcupacaoDialogOpen] = useState(false)
@@ -798,6 +800,42 @@ export default function PastureMapInterface() {
     }
   }
 
+  const importKmlPastures = async (items: StagedKmlPasture[]) => {
+    if (!selectedFarm) {
+      throw new Error("Selecione uma fazenda antes de importar os pastos.")
+    }
+
+    setSaving(true)
+    try {
+      const rows = items.map((pasture, index) => ({
+        nome: pasture.name.trim() || `Pasto importado ${index + 1}`,
+        numero: null,
+        area_hectares: pasture.areaHectares,
+        cor: PASTURE_COLORS[(pastures.length + index) % PASTURE_COLORS.length],
+        coordenadas: pasture.coordinates,
+        fazenda_id: selectedFarm,
+      }))
+      const { data, error } = await supabase.from("pastos").insert(rows).select()
+      if (error) throw error
+      if (!data?.length) throw new Error("Não foi possível confirmar o cadastro dos pastos.")
+
+      const insertedPastures = data as Pasture[]
+      setPastures((current) => [...current, ...insertedPastures])
+      const boundsCoordinates = items.flatMap((pasture) => pasture.coordinates)
+      if (mapRef.current && window.L?.latLngBounds && boundsCoordinates.length > 0) {
+        mapRef.current.fitBounds(window.L.latLngBounds(boundsCoordinates), {
+          padding: [24, 24],
+          maxZoom: 16,
+        })
+      }
+    } catch (err) {
+      console.error("Erro ao importar pastos KML/KMZ:", err)
+      throw new Error("Não foi possível salvar os pastos. Confira sua conexão e tente novamente.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const startDrawingInternalArea = () => {
     if (!selectedPasture?.id || !mapRef.current || !window.L?.Draw?.Polygon) return
 
@@ -1138,12 +1176,23 @@ export default function PastureMapInterface() {
         <div className="lg:col-span-3">
           <Card className="hover:shadow-lg transition-shadow">
             <CardHeader className="pb-3">
-              <CardTitle className="flex items-center justify-between">
+              <CardTitle className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
                   <Satellite className="h-5 w-5" />
                   Mapeamento de Pastos
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 self-end sm:self-auto">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="Importar pastos de arquivo KML ou KMZ"
+                    title="Importar pastos de arquivo KML ou KMZ"
+                    onClick={() => setIsKmlImportDialogOpen(true)}
+                    disabled={!selectedFarm || !mapInitialized || isDrawing || isDrawingInternalArea || saving}
+                  >
+                    <Upload className="size-4" data-icon="inline-start" aria-hidden="true" />
+                    <span className="hidden sm:inline">Importar KML/KMZ</span>
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -1160,7 +1209,7 @@ export default function PastureMapInterface() {
                     }}
                     className="bg-transparent"
                   >
-                    <Navigation className="h-4 w-4" />
+                    <Navigation className="size-4" aria-hidden="true" />
                   </Button>
                 </div>
               </CardTitle>
@@ -1476,6 +1525,14 @@ export default function PastureMapInterface() {
           )}
         </div>
       </div>
+
+      <KmlPastureImportDialog
+        open={isKmlImportDialogOpen}
+        onOpenChange={setIsKmlImportDialogOpen}
+        canImport={Boolean(selectedFarm)}
+        isSaving={saving}
+        onImport={importKmlPastures}
+      />
 
       {/* Ocupacao Dialog */}
       <Dialog open={isOcupacaoDialogOpen} onOpenChange={setIsOcupacaoDialogOpen}>

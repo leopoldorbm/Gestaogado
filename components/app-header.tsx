@@ -6,11 +6,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Separator } from "@/components/ui/separator"
+import { Separator as FarmMenuSeparator } from "@/components/ui/separator"
 import { Settings, LogOut, User, Building2, Home, ArrowLeft, MapPin, Plus, ChevronDown, Pencil, Check } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
@@ -201,7 +202,7 @@ export function AppHeader() {
                   ))
                 )}
               </div>
-              <Separator className="my-1" />
+              <FarmMenuSeparator className="my-1" />
               <div role="group" aria-label="Ações de fazenda" className="flex flex-col gap-1">
                 <button
                   type="button"
