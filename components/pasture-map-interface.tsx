@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, Leaf, Plus, AlertCircle, Building2, Search, Upload } from "lucide-react"
+import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, Leaf, Plus, AlertCircle, Building2, Search, Upload, Pencil } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
 import { hasValidCoordinates } from "@/lib/farm-location"
@@ -227,6 +227,9 @@ export default function PastureMapInterface() {
   const [aplicacoes, setAplicacoes] = useState<AplicacaoDefensivo[]>([])
   const [lotes, setLotes] = useState<Lote[]>([])
   const [selectedPasture, setSelectedPasture] = useState<Pasture | null>(null)
+  const [isEditingPasture, setIsEditingPasture] = useState(false)
+  const [editPastureForm, setEditPastureForm] = useState({ nome: "", numero: "", cor: PASTURE_COLORS[0] })
+  const [editPastureError, setEditPastureError] = useState<string | null>(null)
   const [isDrawing, setIsDrawing] = useState(false)
   const [newPastureName, setNewPastureName] = useState("")
   const [newPastureNumber, setNewPastureNumber] = useState("")
@@ -800,6 +803,57 @@ export default function PastureMapInterface() {
     }
   }
 
+  const beginPastureEdit = () => {
+    if (!selectedPasture?.id) return
+    setEditPastureForm({
+      nome: selectedPasture.nome,
+      numero: selectedPasture.numero || "",
+      cor: safePastureColor(selectedPasture.cor),
+    })
+    setEditPastureError(null)
+    setIsEditingPasture(true)
+  }
+
+  const savePastureDetails = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedPasture?.id) return
+
+    const nome = editPastureForm.nome.trim()
+    if (!nome) {
+      setEditPastureError("Informe o nome do pasto.")
+      return
+    }
+
+    const numero = editPastureForm.numero.trim()
+    const cor = safePastureColor(editPastureForm.cor)
+    setSaving(true)
+    setEditPastureError(null)
+
+    try {
+      const { data, error } = await supabase
+        .from("pastos")
+        .update({ nome, numero: numero || null, cor })
+        .eq("id", selectedPasture.id)
+        .select("id")
+        .maybeSingle()
+
+      if (error) throw error
+      if (!data) throw new Error("Pasto não encontrado ou sem permissão para editar.")
+
+      const updatedPasture = { ...selectedPasture, nome, numero: numero || undefined, cor }
+      setPastures((current) => current.map((pasture) => (
+        pasture.id === updatedPasture.id ? updatedPasture : pasture
+      )))
+      setSelectedPasture(updatedPasture)
+      setIsEditingPasture(false)
+    } catch (editError) {
+      console.error("Erro ao atualizar pasto:", editError)
+      setEditPastureError("Não foi possível atualizar o pasto. Verifique sua permissão e tente novamente.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const importKmlPastures = async (items: StagedKmlPasture[]) => {
     if (!selectedFarm) {
       throw new Error("Selecione uma fazenda antes de importar os pastos.")
@@ -1285,6 +1339,8 @@ export default function PastureMapInterface() {
                           : "border-border hover:border-primary/50"
                       }`}
                       onClick={() => {
+                        setIsEditingPasture(false)
+                        setEditPastureError(null)
                         setSelectedPasture(pasture)
                         centerOnPasture(pasture)
                       }}
@@ -1320,9 +1376,77 @@ export default function PastureMapInterface() {
           {selectedPasture && !isDrawing && selectedPasture.id && (
             <Card className="hover:shadow-lg transition-shadow">
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">{selectedPasture.nome}</CardTitle>
-                <CardDescription>{selectedPasture.area_hectares.toFixed(2)} hectares</CardDescription>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <CardTitle className="text-base">{selectedPasture.nome}</CardTitle>
+                    <CardDescription>{selectedPasture.area_hectares.toFixed(2)} hectares</CardDescription>
+                  </div>
+                  {!isEditingPasture && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={beginPastureEdit}
+                      disabled={saving}
+                    >
+                      <Pencil data-icon="inline-start" />
+                      Editar
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
+              {isEditingPasture && (
+                <form onSubmit={savePastureDetails} className="flex flex-col gap-3 px-6 pb-4">
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="edit-pasture-name">Nome *</Label>
+                    <Input
+                      id="edit-pasture-name"
+                      value={editPastureForm.nome}
+                      onChange={(event) => setEditPastureForm((current) => ({ ...current, nome: event.target.value }))}
+                      maxLength={120}
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="edit-pasture-number">Número</Label>
+                    <Input
+                      id="edit-pasture-number"
+                      value={editPastureForm.numero}
+                      onChange={(event) => setEditPastureForm((current) => ({ ...current, numero: event.target.value }))}
+                      maxLength={40}
+                    />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Label htmlFor="edit-pasture-color">Cor</Label>
+                    <Input
+                      id="edit-pasture-color"
+                      type="color"
+                      value={editPastureForm.cor}
+                      onChange={(event) => setEditPastureForm((current) => ({ ...current, cor: event.target.value }))}
+                      className="h-10 w-14 p-1"
+                    />
+                  </div>
+                  {editPastureError && <p role="alert" className="text-sm text-destructive">{editPastureError}</p>}
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" disabled={saving || !editPastureForm.nome.trim()}>
+                      <Save data-icon="inline-start" />
+                      {saving ? "Salvando..." : "Salvar alterações"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setIsEditingPasture(false)
+                        setEditPastureError(null)
+                      }}
+                      disabled={saving}
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                </form>
+              )}
               <CardContent>
                 <div className="mb-4 flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
                   <div>
