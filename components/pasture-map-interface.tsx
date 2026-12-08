@@ -27,6 +27,8 @@ import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, L
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
 import { hasValidCoordinates } from "@/lib/farm-location"
+import { normalizeCoordinateRing, parseCoordinateSearch } from "@/lib/coordinate-format"
+import { calculateUsefulArea, sumHectares } from "@/lib/pasture-area"
 
 interface Pasture {
   id: string
@@ -37,6 +39,20 @@ interface Pasture {
   coordenadas: number[][]
   fazenda_id?: string
   created_at: string
+}
+
+interface InternalArea {
+  id: string
+  pasto_id: string
+  nome: string
+  area_hectares: number
+  coordenadas: number[][]
+}
+
+interface PendingInternalArea {
+  pasto_id: string
+  area_hectares: number
+  coordenadas: number[][]
 }
 
 interface OcupacaoPasto {
@@ -92,21 +108,6 @@ interface MapCoordinates {
   longitude: number
 }
 
-function parseCoordinateSearch(value: string): MapCoordinates | "invalid-range" | null {
-  const parts = value.includes(";")
-    ? value.split(";").map((part) => part.trim().replace(",", "."))
-    : value.split(/[ ,\s]+/).map((part) => part.trim()).filter(Boolean)
-
-  if (parts.length !== 2 || parts.some((part) => part === "" || !Number.isFinite(Number(part)))) {
-    return null
-  }
-
-  const [latitude, longitude] = parts.map(Number)
-  if (!hasValidCoordinates(latitude, longitude)) return "invalid-range"
-
-  return { latitude, longitude }
-}
-
 function safePastureColor(color: string) {
   return /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(color) ? color : PASTURE_COLORS[0]
 }
@@ -147,6 +148,16 @@ function createPasturePopup(pasture: Pasture, occupancy?: OcupacaoPasto) {
     container.append(emptyMessage)
   }
 
+  return container
+}
+
+function createInternalAreaPopup(area: InternalArea) {
+  const container = document.createElement("div")
+  const title = document.createElement("strong")
+  title.textContent = area.nome
+  const description = document.createElement("p")
+  description.textContent = `${Number(area.area_hectares).toFixed(2)} ha de área interna`
+  container.append(title, description)
   return container
 }
 
@@ -206,6 +217,11 @@ async function geocodePlace(query: string): Promise<MapCoordinates | null> {
 export default function PastureMapInterface() {
   const { selectedFarmIds, selectedFarm, fazendas } = useFarm()
   const [pastures, setPastures] = useState<Pasture[]>([])
+  const [internalAreas, setInternalAreas] = useState<InternalArea[]>([])
+  const [pendingInternalArea, setPendingInternalArea] = useState<PendingInternalArea | null>(null)
+  const [newInternalAreaName, setNewInternalAreaName] = useState("")
+  const [internalAreaError, setInternalAreaError] = useState<string | null>(null)
+  const [isDrawingInternalArea, setIsDrawingInternalArea] = useState(false)
   const [ocupacoes, setOcupacoes] = useState<OcupacaoPasto[]>([])
   const [aplicacoes, setAplicacoes] = useState<AplicacaoDefensivo[]>([])
   const [lotes, setLotes] = useState<Lote[]>([])
@@ -244,6 +260,10 @@ export default function PastureMapInterface() {
   const mapRef = useRef<any>(null)
   const drawControlRef = useRef<any>(null)
   const drawnItemsRef = useRef<any>(null)
+  const activeDrawHandlerRef = useRef<any>(null)
+  const drawingModeRef = useRef<"pasture" | "internal">("pasture")
+  const drawingTargetPastureIdRef = useRef<string | null>(null)
+  const pendingInternalAreaLayerRef = useRef<any>(null)
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const searchMarkerRef = useRef<any>(null)
   const manualMapSearchRef = useRef(false)
@@ -301,7 +321,7 @@ export default function PastureMapInterface() {
         return
       }
       if (coordinates) {
-        centerMapAt(coordinates.latitude, coordinates.longitude, 15, "Coordenadas pesquisadas")
+        centerMapAt(coordinates[0], coordinates[1], 15, "Coordenadas pesquisadas")
         return
       }
 
@@ -365,7 +385,6 @@ export default function PastureMapInterface() {
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) {
-        console.log("[v0] No user found in pasture map")
         return
       }
 
@@ -375,7 +394,22 @@ export default function PastureMapInterface() {
         pasturesQuery = pasturesQuery.in("fazenda_id", selectedFarmIds)
       }
       const { data: pasturesData, error: pasturesError } = await pasturesQuery
-      console.log("[v0] Pastures loaded:", pasturesData?.length || 0, pasturesError)
+      if (pasturesError) throw pasturesError
+
+      const pastureIds = (pasturesData || []).map((pasture) => pasture.id)
+      let internalAreasData: InternalArea[] = []
+      if (pastureIds.length > 0) {
+        const { data: internalAreasResult, error: internalAreasError } = await supabase
+          .from("areas_internas_pastos")
+          .select("id, pasto_id, nome, area_hectares, coordenadas")
+          .in("pasto_id", pastureIds)
+        if (internalAreasError) throw internalAreasError
+        internalAreasData = (internalAreasResult || []).map((area) => ({
+          ...area,
+          area_hectares: Number(area.area_hectares),
+          coordenadas: normalizeCoordinateRing(area.coordenadas) || [],
+        }))
+      }
 
       // Load lotes with animal count
       let lotesQuery = supabase.from("lotes").select("id, nome, fazenda_id, capacidade_animais")
@@ -383,7 +417,6 @@ export default function PastureMapInterface() {
         lotesQuery = lotesQuery.in("fazenda_id", selectedFarmIds)
       }
       const { data: lotesData, error: lotesError } = await lotesQuery
-      console.log("[v0] Lotes loaded:", lotesData?.length || 0, lotesData, lotesError)
 
       // Count animals for each lote
       const lotesWithCount = await Promise.all(
@@ -426,7 +459,12 @@ export default function PastureMapInterface() {
       }
       const { data: aplicacoesData } = await aplicacoesQuery
 
-      setPastures(pasturesData || [])
+      setPastures((pasturesData || []).map((pasture) => ({
+        ...pasture,
+        area_hectares: Number(pasture.area_hectares),
+        coordenadas: normalizeCoordinateRing(pasture.coordenadas) || [],
+      })))
+      setInternalAreas(internalAreasData)
       setLotes(lotesWithCount || [])
       setOcupacoes(
         (ocupacoesData || []).map((o: any) => ({
@@ -528,6 +566,8 @@ export default function PastureMapInterface() {
       map.on(window.L.Draw.Event.CREATED, (event: any) => {
         const layer = event.layer
         const type = event.layerType
+        const isInternalArea = drawingModeRef.current === "internal"
+        const targetPastureId = drawingTargetPastureIdRef.current
 
         let coordinates: number[][] = []
         let area = 0
@@ -551,14 +591,36 @@ export default function PastureMapInterface() {
           ]) / 10000
         }
 
+        if (isInternalArea) {
+          drawingModeRef.current = "pasture"
+          drawingTargetPastureIdRef.current = null
+          activeDrawHandlerRef.current = null
+          setIsDrawingInternalArea(false)
+
+          if (!targetPastureId || coordinates.length < 3 || !Number.isFinite(area) || area <= 0) {
+            setInternalAreaError("Desenhe um polígono válido para continuar.")
+            return
+          }
+
+          layer.setStyle({ color: "#d97706", fillColor: "#d97706", fillOpacity: 0.3, weight: 2 })
+          drawnItems.addLayer(layer)
+          pendingInternalAreaLayerRef.current = layer
+          setPendingInternalArea({ pasto_id: targetPastureId, area_hectares: area, coordenadas: coordinates })
+          setInternalAreaError(null)
+          setNewInternalAreaName("")
+          return
+        }
+
+        if (coordinates.length < 3 || !Number.isFinite(area) || area <= 0) return
+
         const color = PASTURE_COLORS[pastures.length % PASTURE_COLORS.length]
         layer.setStyle({ color, fillColor: color, fillOpacity: 0.3, weight: 3 })
         drawnItems.addLayer(layer)
 
-        const lats = coordinates.map((c) => c[0])
-        const lngs = coordinates.map((c) => c[1])
-        const centerLat = lats.reduce((s, l) => s + l, 0) / lats.length
-        const centerLng = lngs.reduce((s, l) => s + l, 0) / lngs.length
+        const lats = coordinates.map((coordinate) => coordinate[0])
+        const lngs = coordinates.map((coordinate) => coordinate[1])
+        const centerLat = lats.reduce((sum, latitude) => sum + latitude, 0) / lats.length
+        const centerLng = lngs.reduce((sum, longitude) => sum + longitude, 0) / lngs.length
         localStorage.setItem("lastPastureLocation", JSON.stringify({ lat: centerLat, lng: centerLng }))
 
         setSelectedPasture({
@@ -642,46 +704,62 @@ export default function PastureMapInterface() {
     return aplicacoes.filter((a) => a.pasto_id === pastureId)
   }
 
+  const getInternalAreasForPasture = (pastureId: string) => {
+    return internalAreas.filter((area) => area.pasto_id === pastureId)
+  }
+
   useEffect(() => {
     if (!mapRef.current || !drawnItemsRef.current || !window.L) return
 
     drawnItemsRef.current.clearLayers()
 
     pastures.forEach((pasture) => {
-      if (pasture.coordenadas && pasture.coordenadas.length > 0) {
-        const coordinates = pasture.coordenadas.map((coord) => [coord[0], coord[1]])
-        const ocupacao = getOcupacaoForPasture(pasture.id)
+      const coordinates = normalizeCoordinateRing(pasture.coordenadas)
+      if (!coordinates) return
 
-        const pastureColor = safePastureColor(pasture.cor)
-        const polygon = window.L.polygon(coordinates, {
-          color: pastureColor,
-          fillColor: pastureColor,
-          fillOpacity: ocupacao ? 0.5 : 0.3,
-          weight: 3,
-        })
+      const ocupacao = getOcupacaoForPasture(pasture.id)
+      const pastureColor = safePastureColor(pasture.cor || PASTURE_COLORS[0])
+      const polygon = window.L.polygon(coordinates, {
+        color: pastureColor,
+        fillColor: pastureColor,
+        fillOpacity: ocupacao ? 0.5 : 0.3,
+        weight: 3,
+      })
 
-        polygon.bindPopup(createPasturePopup(pasture, ocupacao))
-        polygon.on("click", () => setSelectedPasture(pasture))
-        drawnItemsRef.current.addLayer(polygon)
+      polygon.bindPopup(createPasturePopup(pasture, ocupacao))
+      polygon.on("click", () => setSelectedPasture(pasture))
+      drawnItemsRef.current.addLayer(polygon)
 
-        const lats = coordinates.map((c) => c[0])
-        const lngs = coordinates.map((c) => c[1])
-        const centerLat = lats.reduce((s, l) => s + l, 0) / lats.length
-        const centerLng = lngs.reduce((s, l) => s + l, 0) / lngs.length
-
-        const label = window.L.marker([centerLat, centerLng], {
-          icon: window.L.divIcon({
-            className: "pasture-label",
-            html: createPastureLabel(pasture, ocupacao, pastureColor),
-            iconSize: [80, 50],
-            iconAnchor: [40, 25],
-          }),
-        })
-
-        drawnItemsRef.current.addLayer(label)
-      }
+      const lats = coordinates.map((coordinate) => coordinate[0])
+      const lngs = coordinates.map((coordinate) => coordinate[1])
+      const centerLat = lats.reduce((sum, latitude) => sum + latitude, 0) / lats.length
+      const centerLng = lngs.reduce((sum, longitude) => sum + longitude, 0) / lngs.length
+      const label = window.L.marker([centerLat, centerLng], {
+        icon: window.L.divIcon({
+          className: "pasture-label",
+          html: createPastureLabel(pasture, ocupacao, pastureColor),
+          iconSize: [80, 50],
+          iconAnchor: [40, 25],
+        }),
+      })
+      drawnItemsRef.current.addLayer(label)
     })
-  }, [pastures, ocupacoes])
+
+    internalAreas.forEach((area) => {
+      const coordinates = normalizeCoordinateRing(area.coordenadas)
+      if (!coordinates) return
+
+      const polygon = window.L.polygon(coordinates, {
+        color: "#d97706",
+        fillColor: "#d97706",
+        fillOpacity: 0.3,
+        weight: 2,
+        dashArray: "5 4",
+      })
+      polygon.bindPopup(createInternalAreaPopup(area))
+      drawnItemsRef.current.addLayer(polygon)
+    })
+  }, [pastures, internalAreas, ocupacoes])
 
   const savePasture = async () => {
     if (!selectedPasture || !newPastureName.trim()) return
@@ -720,6 +798,125 @@ export default function PastureMapInterface() {
     }
   }
 
+  const startDrawingInternalArea = () => {
+    if (!selectedPasture?.id || !mapRef.current || !window.L?.Draw?.Polygon) return
+
+    drawingModeRef.current = "internal"
+    drawingTargetPastureIdRef.current = selectedPasture.id
+    setIsDrawingInternalArea(true)
+    setPendingInternalArea(null)
+    setInternalAreaError(null)
+
+    try {
+      const handler = new window.L.Draw.Polygon(mapRef.current, {
+        allowIntersection: false,
+        shapeOptions: { color: "#d97706", fillOpacity: 0.3, weight: 2, dashArray: "5 4" },
+      })
+      activeDrawHandlerRef.current = handler
+      handler.enable()
+    } catch (drawError) {
+      drawingModeRef.current = "pasture"
+      drawingTargetPastureIdRef.current = null
+      setIsDrawingInternalArea(false)
+      setInternalAreaError("Não foi possível iniciar o desenho da área interna.")
+      console.error("Erro ao iniciar desenho de área interna:", drawError)
+    }
+  }
+
+  const cancelInternalAreaDrawing = () => {
+    activeDrawHandlerRef.current?.disable()
+    activeDrawHandlerRef.current = null
+    drawingModeRef.current = "pasture"
+    drawingTargetPastureIdRef.current = null
+    setIsDrawingInternalArea(false)
+    setPendingInternalArea(null)
+    setNewInternalAreaName("")
+    setInternalAreaError(null)
+
+    if (pendingInternalAreaLayerRef.current && drawnItemsRef.current) {
+      drawnItemsRef.current.removeLayer(pendingInternalAreaLayerRef.current)
+    }
+    pendingInternalAreaLayerRef.current = null
+  }
+
+  const saveInternalArea = async () => {
+    if (!pendingInternalArea) return
+    const name = newInternalAreaName.trim()
+    if (!name || name.length > 120) {
+      setInternalAreaError("Informe um nome de até 120 caracteres para a área.")
+      return
+    }
+
+    const pasture = pastures.find((item) => item.id === pendingInternalArea.pasto_id)
+    if (!pasture) {
+      setInternalAreaError("O pasto selecionado não está mais disponível.")
+      return
+    }
+
+    const existingArea = sumHectares(getInternalAreasForPasture(pasture.id))
+    const availableArea = calculateUsefulArea(pasture.area_hectares, existingArea)
+    if (pendingInternalArea.area_hectares > availableArea + 0.0001) {
+      setInternalAreaError(`A área desenhada excede os ${availableArea.toFixed(2)} ha disponíveis neste pasto.`)
+      return
+    }
+
+    const coordinates = normalizeCoordinateRing(pendingInternalArea.coordenadas)
+    if (!coordinates) {
+      setInternalAreaError("As coordenadas da área desenhada são inválidas.")
+      return
+    }
+
+    setSaving(true)
+    setInternalAreaError(null)
+    try {
+      const { data, error } = await supabase
+        .from("areas_internas_pastos")
+        .insert({
+          pasto_id: pasture.id,
+          nome: name,
+          area_hectares: pendingInternalArea.area_hectares,
+          coordenadas: coordinates,
+        })
+        .select("id, pasto_id, nome, area_hectares, coordenadas")
+        .single()
+
+      if (error) throw error
+
+      setInternalAreas((current) => [
+        ...current,
+        {
+          ...data,
+          area_hectares: Number(data.area_hectares),
+          coordenadas: normalizeCoordinateRing(data.coordenadas) || coordinates,
+        },
+      ])
+      setPendingInternalArea(null)
+      setNewInternalAreaName("")
+      pendingInternalAreaLayerRef.current = null
+    } catch (saveError) {
+      console.error("Erro ao salvar área interna:", saveError)
+      setInternalAreaError("Não foi possível salvar a área interna. Tente novamente.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const deleteInternalArea = async (area: InternalArea) => {
+    if (!confirm(`Excluir a área interna “${area.nome}”?`)) return
+
+    setSaving(true)
+    try {
+      const { error } = await supabase.from("areas_internas_pastos").delete().eq("id", area.id)
+      if (error) throw error
+      setInternalAreas((current) => current.filter((item) => item.id !== area.id))
+    } catch (deleteError) {
+      console.error("Erro ao excluir área interna:", deleteError)
+      setInternalAreaError("Não foi possível excluir a área interna.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const deletePasture = async (id: string) => {
     if (!confirm("Tem certeza que deseja excluir este pasto?")) return
 
@@ -727,7 +924,8 @@ export default function PastureMapInterface() {
       const { error } = await supabase.from("pastos").delete().eq("id", id)
       if (error) throw error
 
-      setPastures(pastures.filter((p) => p.id !== id))
+      setPastures((current) => current.filter((pasture) => pasture.id !== id))
+      setInternalAreas((current) => current.filter((area) => area.pasto_id !== id))
       setSelectedPasture(null)
     } catch (err) {
       console.error("Erro ao excluir pasto:", err)
@@ -849,12 +1047,23 @@ export default function PastureMapInterface() {
 
   const totalAnimais = ocupacoes.reduce((sum, o) => sum + o.quantidade_animais, 0)
   const pastosOcupados = ocupacoes.length
-  const areaTotal = pastures.reduce((sum, p) => sum + p.area_hectares, 0)
+  const areaTotal = sumHectares(pastures)
+  const areaInternaTotal = sumHectares(internalAreas)
+  const areaUtil = calculateUsefulArea(areaTotal, areaInternaTotal)
+  const pendingAreaPasture = pendingInternalArea
+    ? pastures.find((pasture) => pasture.id === pendingInternalArea.pasto_id)
+    : null
+  const pendingAreaAvailable = pendingAreaPasture
+    ? calculateUsefulArea(
+        pendingAreaPasture.area_hectares,
+        sumHectares(getInternalAreasForPasture(pendingAreaPasture.id)),
+      )
+    : 0
 
   return (
     <div className="space-y-6">
       {/* Status Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <Card className="hover:shadow-lg transition-shadow">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Propriedade</CardTitle>
@@ -868,18 +1077,29 @@ export default function PastureMapInterface() {
 
         <Card className="hover:shadow-lg transition-shadow">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Area Total</CardTitle>
+            <CardTitle className="text-sm font-medium">Área total</CardTitle>
             <Layers className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{areaTotal.toFixed(1)} ha</div>
-            <p className="text-xs text-muted-foreground">{pastures.length} pastos</p>
+            <p className="text-xs text-muted-foreground">Soma das áreas dos pastos</p>
           </CardContent>
         </Card>
 
         <Card className="hover:shadow-lg transition-shadow">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Animais nos Pastos</CardTitle>
+            <CardTitle className="text-sm font-medium">Área útil</CardTitle>
+            <Leaf className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{areaUtil.toFixed(1)} ha</div>
+            <p className="text-xs text-muted-foreground">Áreas internas: {areaInternaTotal.toFixed(1)} ha</p>
+          </CardContent>
+        </Card>
+
+        <Card className="hover:shadow-lg transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Animais nos pastos</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
@@ -890,14 +1110,14 @@ export default function PastureMapInterface() {
 
         <Card className="hover:shadow-lg transition-shadow">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Lotacao Media</CardTitle>
+            <CardTitle className="text-sm font-medium">Lotação média</CardTitle>
             <Leaf className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {areaTotal > 0 ? (totalAnimais / areaTotal).toFixed(2) : "0"} cab/ha
+              {areaUtil > 0 ? (totalAnimais / areaUtil).toFixed(2) : "0"} cab/ha
             </div>
-            <p className="text-xs text-muted-foreground">Capacidade de suporte</p>
+            <p className="text-xs text-muted-foreground">Calculada sobre a área útil</p>
           </CardContent>
         </Card>
       </div>
@@ -955,7 +1175,7 @@ export default function PastureMapInterface() {
                     id="pasture-map-search"
                     value={mapSearchTerm}
                     onChange={(event) => setMapSearchTerm(event.target.value)}
-                    placeholder="Coordenadas (ex.: -15.78, -47.92) ou cidade, estado"
+                    placeholder="Coordenadas, GeoJSON ou cidade (ex.: -15.78, -47.92)"
                     autoComplete="off"
                     aria-describedby={mapSearchError ? "pasture-map-search-error" : undefined}
                     aria-invalid={Boolean(mapSearchError)}
@@ -967,7 +1187,7 @@ export default function PastureMapInterface() {
                 </Button>
               </form>
               <p className="-mt-2 mb-3 text-xs text-muted-foreground">
-                A busca de locais usa dados do OpenStreetMap.
+                Aceita latitude/longitude, decimal com vírgula separado por ;, GeoJSON [longitude, latitude] e WKT POINT. Locais usam OpenStreetMap.
               </p>
               {mapSearchError && (
                 <p id="pasture-map-search-error" role="alert" className="mb-3 text-sm text-destructive">
@@ -1055,6 +1275,86 @@ export default function PastureMapInterface() {
                 <CardDescription>{selectedPasture.area_hectares.toFixed(2)} hectares</CardDescription>
               </CardHeader>
               <CardContent>
+                <div className="mb-4 flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
+                  <div>
+                    <p className="text-sm font-medium">Áreas internas</p>
+                    <p className="text-xs text-muted-foreground">
+                      {sumHectares(getInternalAreasForPasture(selectedPasture.id)).toFixed(2)} ha ocupados · Área útil: {calculateUsefulArea(selectedPasture.area_hectares, sumHectares(getInternalAreasForPasture(selectedPasture.id))).toFixed(2)} ha
+                    </p>
+                  </div>
+
+                  {pendingInternalArea ? (
+                    <div className="flex flex-col gap-2 rounded-md border bg-background p-3">
+                      <Label htmlFor="internal-area-name">Nome da área *</Label>
+                      <Input
+                        id="internal-area-name"
+                        value={newInternalAreaName}
+                        onChange={(event) => setNewInternalAreaName(event.target.value)}
+                        placeholder="Ex.: açude, mata ou estrutura"
+                        maxLength={120}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Área desenhada: {pendingInternalArea.area_hectares.toFixed(2)} ha · Disponível no pasto: {pendingAreaAvailable.toFixed(2)} ha
+                      </p>
+                      {internalAreaError && <p role="alert" className="text-sm text-destructive">{internalAreaError}</p>}
+                      <div className="flex gap-2">
+                        <Button size="sm" onClick={saveInternalArea} disabled={saving || !newInternalAreaName.trim()}>
+                          <Save className="mr-1 h-4 w-4" />
+                          {saving ? "Salvando..." : "Salvar área"}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={cancelInternalAreaDrawing} disabled={saving}>
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={startDrawingInternalArea}
+                        disabled={isDrawingInternalArea || !mapInitialized || !normalizeCoordinateRing(selectedPasture.coordenadas)}
+                      >
+                        <Plus className="mr-1 h-4 w-4" />
+                        {isDrawingInternalArea ? "Desenhe no mapa" : "Mapear área interna"}
+                      </Button>
+                      {isDrawingInternalArea && (
+                        <Button size="sm" variant="ghost" onClick={cancelInternalAreaDrawing}>
+                          Cancelar desenho
+                        </Button>
+                      )}
+                    </div>
+                  )}
+
+                  {internalAreaError && !pendingInternalArea && (
+                    <p role="alert" className="text-sm text-destructive">{internalAreaError}</p>
+                  )}
+
+                  <div className="flex flex-col gap-2">
+                    {getInternalAreasForPasture(selectedPasture.id).map((area) => (
+                      <div key={area.id} className="flex items-center justify-between gap-2 rounded-md bg-background px-2 py-1.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{area.nome}</p>
+                          <p className="text-xs text-muted-foreground">{Number(area.area_hectares).toFixed(2)} ha</p>
+                        </div>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Excluir área interna ${area.nome}`}
+                          title={`Excluir área interna ${area.nome}`}
+                          onClick={() => deleteInternalArea(area)}
+                          disabled={saving}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    ))}
+                    {getInternalAreasForPasture(selectedPasture.id).length === 0 && (
+                      <p className="text-xs text-muted-foreground">Nenhuma área interna cadastrada.</p>
+                    )}
+                  </div>
+                </div>
+
                 <Tabs defaultValue="ocupacao" className="w-full">
                   <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="ocupacao">Ocupacao</TabsTrigger>

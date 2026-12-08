@@ -31,6 +31,7 @@ import { Plus, Pencil, Trash2, Building2, MapPin, Calendar, Loader2 } from "luci
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
 import { FarmLocationFields } from "@/components/farm-location-fields"
+import { sumHectares } from "@/lib/pasture-area"
 import {
   normalizeFarmLocation,
   type FarmLocationFormValue,
@@ -77,7 +78,6 @@ export default function PropriedadesPage() {
   const [formData, setFormData] = useState({
     nome: "",
     localizacao: "",
-    area_total: "",
     location: EMPTY_FARM_LOCATION,
   })
   const [locationError, setLocationError] = useState<string | null>(null)
@@ -101,8 +101,33 @@ export default function PropriedadesPage() {
         .order("nome")
 
       if (error) throw error
-      setPropriedades(data || [])
-      setFazendas(data || [])
+
+      const farms = data || []
+      const farmIds = farms.map((farm) => farm.id)
+      let pastures: Array<{ fazenda_id: string; area_hectares: number | string | null }> = []
+
+      if (farmIds.length > 0) {
+        const { data: pastureRows, error: pastureError } = await supabase
+          .from("pastos")
+          .select("fazenda_id, area_hectares")
+          .in("fazenda_id", farmIds)
+        if (pastureError) throw pastureError
+        pastures = pastureRows || []
+      }
+
+      const areasByFarm = new Map<string, Array<{ area_hectares: number | string | null }>>()
+      pastures.forEach((pasture) => {
+        const areas = areasByFarm.get(pasture.fazenda_id) || []
+        areas.push({ area_hectares: pasture.area_hectares })
+        areasByFarm.set(pasture.fazenda_id, areas)
+      })
+
+      const farmsWithCalculatedArea = farms.map((farm) => ({
+        ...farm,
+        area_total: sumHectares(areasByFarm.get(farm.id) || []),
+      }))
+      setPropriedades(farmsWithCalculatedArea)
+      setFazendas(farmsWithCalculatedArea)
     } catch (error) {
       console.error("Erro ao carregar propriedades:", error)
     } finally {
@@ -116,7 +141,6 @@ export default function PropriedadesPage() {
       setFormData({
         nome: fazenda.nome,
         localizacao: fazenda.localizacao || "",
-        area_total: fazenda.area_total?.toString() || "",
         location: {
           cidade: fazenda.cidade || "",
           estado: fazenda.estado || "",
@@ -127,7 +151,7 @@ export default function PropriedadesPage() {
       })
     } else {
       setEditingFazenda(null)
-      setFormData({ nome: "", localizacao: "", area_total: "", location: EMPTY_FARM_LOCATION })
+      setFormData({ nome: "", localizacao: "", location: EMPTY_FARM_LOCATION })
     }
     setLocationError(null)
     setIsDialogOpen(true)
@@ -165,7 +189,6 @@ export default function PropriedadesPage() {
         nome: formData.nome.trim(),
         localizacao: formData.localizacao.trim() || null,
         ...locationResult.data,
-        area_total: formData.area_total ? parseFloat(formData.area_total) : null,
         user_id: user.id,
       }
 
@@ -283,16 +306,16 @@ export default function PropriedadesPage() {
                   rows={2}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="area_total">Area Total (hectares)</Label>
-                <Input
-                  id="area_total"
-                  type="number"
-                  step="0.01"
-                  value={formData.area_total}
-                  onChange={(e) => setFormData({ ...formData, area_total: e.target.value })}
-                  placeholder="Ex: 500"
-                />
+              <div className="rounded-md border bg-muted/30 p-3">
+                <p className="text-sm font-medium">Área total calculada</p>
+                <p className="mt-1 text-lg font-semibold">
+                  {editingFazenda
+                    ? `${(editingFazenda.area_total || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} ha`
+                    : "Será calculada após mapear os pastos"}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Soma das áreas dos pastos cadastrados nesta propriedade.
+                </p>
               </div>
               <FarmLocationFields
                 value={formData.location}
@@ -346,9 +369,9 @@ export default function PropriedadesPage() {
                     </div>
                     <div>
                       <CardTitle className="text-lg">{fazenda.nome}</CardTitle>
-                      {fazenda.area_total && (
+                      {fazenda.area_total !== null && (
                         <Badge variant="secondary" className="mt-1">
-                          {fazenda.area_total.toLocaleString("pt-BR")} ha
+                          {fazenda.area_total.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} ha calculados
                         </Badge>
                       )}
                     </div>
