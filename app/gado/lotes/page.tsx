@@ -44,7 +44,7 @@ interface Lote {
 
 export default function LotesPage() {
   const { toast } = useToast()
-  const { selectedFarm, fazendas } = useFarm()
+  const { selectedFarmIds, selectedFarm, fazendas } = useFarm()
   const [lotes, setLotes] = useState<Lote[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -62,7 +62,7 @@ export default function LotesPage() {
 
   useEffect(() => {
     loadLotes()
-  }, [selectedFarm])
+  }, [selectedFarmIds])
 
   const loadLotes = async () => {
     setLoading(true)
@@ -77,8 +77,8 @@ export default function LotesPage() {
         `)
         .order("nome")
 
-      if (selectedFarm) {
-        query = query.eq("fazenda_id", selectedFarm)
+      if (selectedFarmIds) {
+        query = query.in("fazenda_id", selectedFarmIds)
       }
 
       const { data: lotesData, error } = await query
@@ -136,7 +136,7 @@ export default function LotesPage() {
       setSelectedLote(null)
       setFormData({
         nome: "",
-        fazenda_id: selectedFarm || (fazendas.length > 0 ? fazendas[0].id : ""),
+        fazenda_id: selectedFarm || (!selectedFarmIds && fazendas.length > 0 ? fazendas[0].id : ""),
         area_hectares: "",
         capacidade_animais: "",
       })
@@ -296,7 +296,11 @@ export default function LotesPage() {
           <CardContent>
             <div className="text-2xl font-bold">{lotes.length}</div>
             <p className="text-xs text-muted-foreground">
-              {selectedFarm ? "Na fazenda selecionada" : "Em todas as fazendas"}
+              {selectedFarmIds?.length === 1
+                ? "Na fazenda selecionada"
+                : selectedFarmIds
+                  ? "Nas fazendas selecionadas"
+                  : "Em todas as fazendas"}
             </p>
           </CardContent>
         </Card>

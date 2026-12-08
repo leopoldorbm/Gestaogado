@@ -204,7 +204,7 @@ async function geocodePlace(query: string): Promise<MapCoordinates | null> {
 }
 
 export default function PastureMapInterface() {
-  const { selectedFarm, fazendas } = useFarm()
+  const { selectedFarmIds, selectedFarm, fazendas } = useFarm()
   const [pastures, setPastures] = useState<Pasture[]>([])
   const [ocupacoes, setOcupacoes] = useState<OcupacaoPasto[]>([])
   const [aplicacoes, setAplicacoes] = useState<AplicacaoDefensivo[]>([])
@@ -250,7 +250,9 @@ export default function PastureMapInterface() {
   const supabase = createClient()
 
   const selectedFarmData = fazendas.find((fazenda) => fazenda.id === selectedFarm)
-  const selectedFarmName = selectedFarmData?.nome || "Todas as Fazendas"
+  const selectedFarmName =
+    selectedFarmData?.nome ||
+    (selectedFarmIds?.length ? `${selectedFarmIds.length} fazendas selecionadas` : "Todas as Fazendas")
   const selectedFarmCoordinates =
     selectedFarmData && hasValidCoordinates(selectedFarmData.latitude, selectedFarmData.longitude)
       ? {
@@ -318,7 +320,7 @@ export default function PastureMapInterface() {
 
   useEffect(() => {
     loadData()
-  }, [selectedFarm])
+  }, [selectedFarmIds])
 
   useEffect(() => {
     initializeLeafletMap()
@@ -326,7 +328,7 @@ export default function PastureMapInterface() {
 
   useEffect(() => {
     manualMapSearchRef.current = false
-  }, [selectedFarm])
+  }, [selectedFarmIds])
 
   useEffect(() => {
     if (!mapInitialized || !selectedFarm || manualMapSearchRef.current) return
@@ -369,16 +371,16 @@ export default function PastureMapInterface() {
 
       // Load pastures
       let pasturesQuery = supabase.from("pastos").select("*")
-      if (selectedFarm) {
-        pasturesQuery = pasturesQuery.eq("fazenda_id", selectedFarm)
+      if (selectedFarmIds) {
+        pasturesQuery = pasturesQuery.in("fazenda_id", selectedFarmIds)
       }
       const { data: pasturesData, error: pasturesError } = await pasturesQuery
       console.log("[v0] Pastures loaded:", pasturesData?.length || 0, pasturesError)
 
       // Load lotes with animal count
       let lotesQuery = supabase.from("lotes").select("id, nome, fazenda_id, capacidade_animais")
-      if (selectedFarm) {
-        lotesQuery = lotesQuery.eq("fazenda_id", selectedFarm)
+      if (selectedFarmIds) {
+        lotesQuery = lotesQuery.in("fazenda_id", selectedFarmIds)
       }
       const { data: lotesData, error: lotesError } = await lotesQuery
       console.log("[v0] Lotes loaded:", lotesData?.length || 0, lotesData, lotesError)
@@ -396,16 +398,33 @@ export default function PastureMapInterface() {
       )
 
       // Load ocupacoes
-      const { data: ocupacoesData } = await supabase
-        .from("ocupacao_pastos")
-        .select("*, lotes(nome)")
-        .eq("status", "ativo")
+      let ocupacoesData: any[] = []
+      if (selectedFarmIds === null || lotesData?.length) {
+        let ocupacoesQuery = supabase
+          .from("ocupacao_pastos")
+          .select("*, lotes(nome)")
+          .eq("status", "ativo")
+
+        if (selectedFarmIds !== null) {
+          ocupacoesQuery = ocupacoesQuery.in(
+            "lote_id",
+            (lotesData || []).map((lote) => lote.id),
+          )
+        }
+
+        const { data } = await ocupacoesQuery
+        ocupacoesData = data || []
+      }
 
       // Load aplicacoes
-      const { data: aplicacoesData } = await supabase
+      let aplicacoesQuery = supabase
         .from("aplicacao_defensivos")
         .select("*")
         .order("data_aplicacao", { ascending: false })
+      if (selectedFarmIds) {
+        aplicacoesQuery = aplicacoesQuery.in("fazenda_id", selectedFarmIds)
+      }
+      const { data: aplicacoesData } = await aplicacoesQuery
 
       setPastures(pasturesData || [])
       setLotes(lotesWithCount || [])
@@ -667,7 +686,7 @@ export default function PastureMapInterface() {
   const savePasture = async () => {
     if (!selectedPasture || !newPastureName.trim()) return
     if (!selectedFarm) {
-      alert("Selecione uma fazenda no cabecalho antes de criar um pasto.")
+      alert("Selecione apenas uma fazenda no cabeçalho antes de criar um pasto.")
       return
     }
 
@@ -888,7 +907,7 @@ export default function PastureMapInterface() {
           <CardContent className="flex items-center gap-3 py-4">
             <AlertCircle className="h-5 w-5 text-amber-600" />
             <p className="text-amber-800">
-              Selecione uma fazenda no cabecalho para visualizar e criar pastos.
+              Selecione uma única fazenda no cabeçalho para centralizar o mapa e criar pastos.
             </p>
           </CardContent>
         </Card>

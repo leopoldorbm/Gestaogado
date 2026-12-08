@@ -13,8 +13,14 @@ interface Fazenda {
   localizacao?: string | null
 }
 
+type FarmDialogAction = { type: "create" } | { type: "edit"; farmId: string } | null
+
 interface FarmContextType {
-  selectedFarm: string | null // null means "all farms"
+  pendingFarmAction: FarmDialogAction
+  setPendingFarmAction: (action: FarmDialogAction) => void
+  selectedFarmIds: string[] | null
+  setSelectedFarms: (farmIds: string[] | null) => void
+  selectedFarm: string | null
   setSelectedFarm: (farmId: string | null) => void
   fazendas: Fazenda[]
   setFazendas: (fazendas: Fazenda[]) => void
@@ -25,39 +31,63 @@ interface FarmContextType {
 const FarmContext = createContext<FarmContextType | undefined>(undefined)
 
 export function FarmProvider({ children }: { children: ReactNode }) {
-  const [selectedFarm, setSelectedFarm] = useState<string | null>(null)
+  const [pendingFarmAction, setPendingFarmAction] = useState<FarmDialogAction>(null)
+  const [selectedFarmIds, setSelectedFarmIds] = useState<string[] | null>(null)
   const [fazendas, setFazendas] = useState<Fazenda[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [isInitialized, setIsInitialized] = useState(false)
 
   useEffect(() => {
-    const saved = localStorage.getItem("selectedFarm")
-    if (saved && saved !== "null" && saved !== "undefined") {
-      setSelectedFarm(saved)
+    const savedSelection = localStorage.getItem("selectedFarms")
+    const legacySelection = localStorage.getItem("selectedFarm")
+
+    if (savedSelection !== null) {
+      try {
+        const parsedSelection: unknown = JSON.parse(savedSelection)
+        setSelectedFarmIds(
+          Array.isArray(parsedSelection) && parsedSelection.length > 0
+            ? parsedSelection.filter((farmId): farmId is string => typeof farmId === "string")
+            : null,
+        )
+      } catch {
+        setSelectedFarmIds(savedSelection !== "null" ? [savedSelection] : null)
+      }
+    } else if (legacySelection && legacySelection !== "null" && legacySelection !== "undefined") {
+      setSelectedFarmIds([legacySelection])
     }
+
     setIsInitialized(true)
   }, [])
 
   useEffect(() => {
     if (!isInitialized) return
 
-    if (selectedFarm) {
-      localStorage.setItem("selectedFarm", selectedFarm)
-      console.log("[v0] Farm context: Selected farm changed to:", selectedFarm)
-    } else {
-      localStorage.setItem("selectedFarm", "null")
-      console.log("[v0] Farm context: Selected farm changed to: all farms")
-    }
-  }, [selectedFarm, isInitialized])
+    const normalizedSelection = selectedFarmIds?.length ? Array.from(new Set(selectedFarmIds)) : null
+    localStorage.setItem("selectedFarms", JSON.stringify(normalizedSelection))
+    localStorage.setItem(
+      "selectedFarm",
+      normalizedSelection?.length === 1 ? normalizedSelection[0] : "null",
+    )
+  }, [selectedFarmIds, isInitialized])
+
+  const handleSetSelectedFarms = (farmIds: string[] | null) => {
+    const normalizedIds = farmIds?.length ? Array.from(new Set(farmIds)) : null
+    setSelectedFarmIds(normalizedIds)
+  }
 
   const handleSetSelectedFarm = (farmId: string | null) => {
-    console.log("[v0] Farm context: Changing selected farm from", selectedFarm, "to", farmId)
-    setSelectedFarm(farmId)
+    handleSetSelectedFarms(farmId ? [farmId] : null)
   }
+
+  const selectedFarm = selectedFarmIds?.length === 1 ? selectedFarmIds[0] : null
 
   return (
     <FarmContext.Provider
       value={{
+        pendingFarmAction,
+        setPendingFarmAction,
+        selectedFarmIds,
+        setSelectedFarms: handleSetSelectedFarms,
         selectedFarm,
         setSelectedFarm: handleSetSelectedFarm,
         fazendas,

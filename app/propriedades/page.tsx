@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -58,7 +59,13 @@ const EMPTY_FARM_LOCATION: FarmLocationFormValue = {
 }
 
 export default function PropriedadesPage() {
-  const { selectedFarm, setFazendas, setSelectedFarm } = useFarm()
+  const {
+    selectedFarmIds,
+    setFazendas,
+    setSelectedFarms,
+    pendingFarmAction,
+    setPendingFarmAction,
+  } = useFarm()
   const [propriedades, setPropriedades] = useState<Fazenda[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -126,6 +133,19 @@ export default function PropriedadesPage() {
     setIsDialogOpen(true)
   }
 
+  useEffect(() => {
+    if (loading || !pendingFarmAction) return
+
+    if (pendingFarmAction.type === "create") {
+      handleOpenDialog()
+    } else {
+      const farmToEdit = propriedades.find((fazenda) => fazenda.id === pendingFarmAction.farmId)
+      if (farmToEdit) handleOpenDialog(farmToEdit)
+    }
+
+    setPendingFarmAction(null)
+  }, [loading, propriedades, pendingFarmAction, setPendingFarmAction])
+
   const handleSave = async () => {
     if (!formData.nome.trim()) return
 
@@ -187,7 +207,10 @@ export default function PropriedadesPage() {
       if (error) throw error
 
       await loadPropriedades()
-      if (selectedFarm === fazendaToDelete.id) setSelectedFarm(null)
+      if (selectedFarmIds?.includes(fazendaToDelete.id)) {
+        const remainingFarmIds = selectedFarmIds.filter((farmId) => farmId !== fazendaToDelete.id)
+        setSelectedFarms(remainingFarmIds.length > 0 ? remainingFarmIds : null)
+      }
       setIsDeleteDialogOpen(false)
       setFazendaToDelete(null)
     } catch (error) {
@@ -283,9 +306,11 @@ export default function PropriedadesPage() {
               )}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsDialogOpen(false)} className="bg-transparent">
+              <DialogClose
+                className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 Cancelar
-              </Button>
+              </DialogClose>
               <Button onClick={handleSave} disabled={saving || !formData.nome.trim()}>
                 {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 {editingFazenda ? "Salvar Alteracoes" : "Cadastrar"}
