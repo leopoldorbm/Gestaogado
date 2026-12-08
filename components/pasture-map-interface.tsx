@@ -1243,7 +1243,7 @@ export default function PastureMapInterface() {
                   {mapSearchError}
                 </p>
               )}
-              <div className="relative">
+              <div className="relative isolate">
                 <div
                   ref={mapContainerRef}
                   className="h-[500px] w-full rounded-lg border"
