@@ -58,7 +58,7 @@ const EMPTY_FARM_LOCATION: FarmLocationFormValue = {
 }
 
 export default function PropriedadesPage() {
-  const { setFazendas, setSelectedFarm } = useFarm()
+  const { selectedFarm, setFazendas, setSelectedFarm } = useFarm()
   const [propriedades, setPropriedades] = useState<Fazenda[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -187,7 +187,7 @@ export default function PropriedadesPage() {
       if (error) throw error
 
       await loadPropriedades()
-      setSelectedFarm(null)
+      if (selectedFarm === fazendaToDelete.id) setSelectedFarm(null)
       setIsDeleteDialogOpen(false)
       setFazendaToDelete(null)
     } catch (error) {

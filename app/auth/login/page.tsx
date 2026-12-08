@@ -53,13 +53,6 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    // Check for admin credentials
-    if (email.toLowerCase() === "admin@admin.com" && password === "Leo258258") {
-      sessionStorage.setItem("admin_authenticated", "true")
-      router.push("/admin-panel-x7k9m")
-      return
-    }
-
     if (connectionStatus === "unhealthy" && isDemoMode) {
       handleDemoLogin()
       return
@@ -77,7 +70,7 @@ export default function LoginPage() {
     setError(null)
 
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
         email,
         password,
       })
@@ -87,8 +80,13 @@ export default function LoginPage() {
         throw authError
       }
 
-      console.log("[v0] Login successful, redirecting to dashboard")
-      router.push("/dashboard")
+      console.log("[v0] Login successful, redirecting to the appropriate area")
+      const appMetadata = authData.user?.app_metadata
+      if (appMetadata?.is_admin === true || appMetadata?.role === "admin") {
+        router.push("/admin-panel-x7k9m")
+      } else {
+        router.push("/dashboard")
+      }
     } catch (error: unknown) {
       console.error("[v0] Login exception:", error)
 

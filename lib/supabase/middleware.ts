@@ -46,28 +46,36 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.json({ error: "Autenticação temporariamente indisponível" }, { status: 503 })
   }
 
+  const pathname = request.nextUrl.pathname
+  const isAdminPage = pathname.startsWith("/admin-panel-x7k9m")
+  const isAdminApiPath = pathname.startsWith("/api/admin/")
   const isPublicPath =
-    request.nextUrl.pathname === "/" ||
-    request.nextUrl.pathname.startsWith("/auth") ||
-    request.nextUrl.pathname.startsWith("/login") ||
-    request.nextUrl.pathname.startsWith("/comunicacao") ||
-    request.nextUrl.pathname.startsWith("/dashboard") ||
-    request.nextUrl.pathname.startsWith("/gado") ||
-    request.nextUrl.pathname.startsWith("/relatorios") ||
-    request.nextUrl.pathname.startsWith("/alertas") ||
-    request.nextUrl.pathname.startsWith("/curral") ||
-    request.nextUrl.pathname.startsWith("/consulta-balanca") ||
-    request.nextUrl.pathname.startsWith("/mapeamento") ||
-    request.nextUrl.pathname.startsWith("/configuracoes") ||
-    request.nextUrl.pathname.startsWith("/importar") ||
-    request.nextUrl.pathname.startsWith("/exportar") ||
-    request.nextUrl.pathname.startsWith("/propriedades") ||
-    request.nextUrl.pathname.startsWith("/admin-panel-x7k9m")
+    pathname === "/" ||
+    pathname.startsWith("/auth") ||
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/comunicacao") ||
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/gado") ||
+    pathname.startsWith("/relatorios") ||
+    pathname.startsWith("/alertas") ||
+    pathname.startsWith("/curral") ||
+    pathname.startsWith("/consulta-balanca") ||
+    pathname.startsWith("/mapeamento") ||
+    pathname.startsWith("/configuracoes") ||
+    pathname.startsWith("/importar") ||
+    pathname.startsWith("/exportar") ||
+    pathname.startsWith("/propriedades")
 
-  if (!isPublicPath && !user) {
+  if (!isPublicPath && !user && !isAdminApiPath) {
     // no user, potentially respond by redirecting the user to the login page
     const url = request.nextUrl.clone()
     url.pathname = "/auth/login"
+    return NextResponse.redirect(url)
+  }
+
+  if (isAdminPage && user && user.app_metadata?.is_admin !== true && user.app_metadata?.role !== "admin") {
+    const url = request.nextUrl.clone()
+    url.pathname = "/dashboard"
     return NextResponse.redirect(url)
   }
 

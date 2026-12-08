@@ -107,6 +107,82 @@ function parseCoordinateSearch(value: string): MapCoordinates | "invalid-range" 
   return { latitude, longitude }
 }
 
+function safePastureColor(color: string) {
+  return /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(color) ? color : PASTURE_COLORS[0]
+}
+
+function createPasturePopup(pasture: Pasture, occupancy?: OcupacaoPasto) {
+  const container = document.createElement("div")
+  container.style.padding = "8px"
+  container.style.minWidth = "150px"
+
+  const title = document.createElement("h3")
+  title.textContent = pasture.nome
+  title.style.margin = "0 0 8px"
+  title.style.fontWeight = "bold"
+  container.append(title)
+
+  const addDetail = (label: string, value: string) => {
+    const row = document.createElement("p")
+    const labelElement = document.createElement("strong")
+    labelElement.textContent = `${label}:`
+    row.append(labelElement, ` ${value}`)
+    container.append(row)
+  }
+
+  if (pasture.numero) addDetail("Número", pasture.numero)
+  addDetail("Área", `${pasture.area_hectares.toFixed(2)} ha`)
+
+  const divider = document.createElement("hr")
+  divider.style.margin = "8px 0"
+  container.append(divider)
+
+  if (occupancy) {
+    addDetail("Lote", occupancy.lote_nome || "N/A")
+    addDetail("Animais", String(occupancy.quantidade_animais))
+    addDetail("Entrada", new Date(occupancy.data_entrada).toLocaleDateString("pt-BR"))
+  } else {
+    const emptyMessage = document.createElement("em")
+    emptyMessage.textContent = "Pasto vazio"
+    container.append(emptyMessage)
+  }
+
+  return container
+}
+
+function createPastureLabel(pasture: Pasture, occupancy: OcupacaoPasto | undefined, color: string) {
+  const container = document.createElement("div")
+  container.style.border = `2px solid ${occupancy ? "#ffffff" : color}`
+  container.style.borderRadius = occupancy ? "8px" : "6px"
+  container.style.padding = occupancy ? "6px 10px" : "4px 8px"
+  container.style.fontSize = "11px"
+  container.style.fontWeight = "bold"
+  container.style.textAlign = "center"
+  container.style.boxShadow = occupancy ? "0 2px 6px rgba(0,0,0,0.4)" : "0 2px 4px rgba(0,0,0,0.3)"
+  container.style.background = occupancy ? "rgba(34, 197, 94, 0.95)" : "rgba(255, 255, 255, 0.95)"
+  container.style.color = occupancy ? "#ffffff" : "#333333"
+
+  if (occupancy) {
+    const count = document.createElement("div")
+    count.textContent = String(occupancy.quantidade_animais)
+    count.style.fontSize = "14px"
+
+    const caption = document.createElement("div")
+    caption.textContent = "animais"
+    caption.style.fontSize = "9px"
+    caption.style.opacity = "0.9"
+
+    container.append(count, caption)
+  } else {
+    const label = document.createElement("div")
+    label.textContent = `${pasture.numero || pasture.nome}\n${pasture.area_hectares.toFixed(1)} ha`
+    label.style.whiteSpace = "pre-line"
+    container.append(label)
+  }
+
+  return container
+}
+
 async function geocodePlace(query: string): Promise<MapCoordinates | null> {
   const url = new URL("https://nominatim.openstreetmap.org/search")
   url.searchParams.set("format", "jsonv2")
@@ -557,69 +633,27 @@ export default function PastureMapInterface() {
         const coordinates = pasture.coordenadas.map((coord) => [coord[0], coord[1]])
         const ocupacao = getOcupacaoForPasture(pasture.id)
 
+        const pastureColor = safePastureColor(pasture.cor)
         const polygon = window.L.polygon(coordinates, {
-          color: pasture.cor,
-          fillColor: pasture.cor,
+          color: pastureColor,
+          fillColor: pastureColor,
           fillOpacity: ocupacao ? 0.5 : 0.3,
           weight: 3,
         })
 
-        const ocupacaoInfo = ocupacao
-          ? `<p><strong>Lote:</strong> ${ocupacao.lote_nome || "N/A"}</p>
-             <p><strong>Animais:</strong> ${ocupacao.quantidade_animais}</p>
-             <p><strong>Entrada:</strong> ${new Date(ocupacao.data_entrada).toLocaleDateString("pt-BR")}</p>`
-          : "<p><em>Pasto vazio</em></p>"
-
-        polygon.bindPopup(`
-          <div style="padding: 8px; min-width: 150px;">
-            <h3 style="margin: 0 0 8px 0; font-weight: bold;">${pasture.nome}</h3>
-            ${pasture.numero ? `<p><strong>Numero:</strong> ${pasture.numero}</p>` : ""}
-            <p><strong>Area:</strong> ${pasture.area_hectares.toFixed(2)} ha</p>
-            <hr style="margin: 8px 0;">
-            ${ocupacaoInfo}
-          </div>
-        `)
-
+        polygon.bindPopup(createPasturePopup(pasture, ocupacao))
         polygon.on("click", () => setSelectedPasture(pasture))
         drawnItemsRef.current.addLayer(polygon)
 
-        // Add label with cattle count
         const lats = coordinates.map((c) => c[0])
         const lngs = coordinates.map((c) => c[1])
         const centerLat = lats.reduce((s, l) => s + l, 0) / lats.length
         const centerLng = lngs.reduce((s, l) => s + l, 0) / lngs.length
 
-        const labelContent = ocupacao
-          ? `<div style="
-              background: rgba(34, 197, 94, 0.95);
-              border: 2px solid white;
-              border-radius: 8px;
-              padding: 6px 10px;
-              font-size: 11px;
-              font-weight: bold;
-              text-align: center;
-              color: white;
-              box-shadow: 0 2px 6px rgba(0,0,0,0.4);
-            ">
-              <div style="font-size: 14px;">${ocupacao.quantidade_animais}</div>
-              <div style="font-size: 9px; opacity: 0.9;">animais</div>
-            </div>`
-          : `<div style="
-              background: rgba(255, 255, 255, 0.95);
-              border: 2px solid ${pasture.cor};
-              border-radius: 6px;
-              padding: 4px 8px;
-              font-size: 11px;
-              font-weight: bold;
-              text-align: center;
-              color: #333;
-              box-shadow: 0 2px 4px rgba(0,0,0,0.3);
-            ">${pasture.numero || pasture.nome}<br/>${pasture.area_hectares.toFixed(1)} ha</div>`
-
         const label = window.L.marker([centerLat, centerLng], {
           icon: window.L.divIcon({
             className: "pasture-label",
-            html: labelContent,
+            html: createPastureLabel(pasture, ocupacao, pastureColor),
             iconSize: [80, 50],
             iconAnchor: [40, 25],
           }),

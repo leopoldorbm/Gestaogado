@@ -2,7 +2,7 @@
 
 import React from "react"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
@@ -38,7 +38,6 @@ import {
 } from "lucide-react"
 import { format, differenceInDays, subDays } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { useSearchParams } from "next/navigation"
 import Loading from "./loading"
 
 interface UserProfile {
@@ -93,8 +92,6 @@ function calculateStats(userProfiles: UserProfile[], setStats: React.Dispatch<Re
 
 export default function AdminPanelPage() {
   const router = useRouter()
-  const searchParams = useSearchParams()
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [users, setUsers] = useState<UserProfile[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
@@ -118,65 +115,34 @@ export default function AdminPanelPage() {
     dias_acesso_restantes: 0,
   })
 
-  useEffect(() => {
-    const adminAuth = sessionStorage.getItem("admin_authenticated")
-    if (adminAuth !== "true") {
-      router.push("/auth/login")
-      return
-    }
-    setIsAuthenticated(true)
-    loadUsers()
-  }, [router])
-
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     setLoading(true)
     try {
-      const supabase = createClient()
-
-      // Get all profiles - use API route to bypass RLS
-      const response = await fetch("/api/admin/users")
-      
-      if (!response.ok) {
-        // Fallback to direct query if API fails
-        const { data: profiles, error } = await supabase
-          .from("profiles")
-          .select("*")
-          .order("created_at", { ascending: false })
-
-        if (error) {
-          console.error("[v0] Error loading profiles:", error)
-          throw error
-        }
-
-        const userProfiles: UserProfile[] = (profiles || []).map((profile) => ({
-          id: profile.id,
-          email: profile.email || `user_${profile.id.slice(0, 8)}@unknown.com`,
-          nome: profile.nome,
-          created_at: profile.created_at,
-          status_acesso: profile.status_acesso || "ativo",
-          tipo_acesso: profile.tipo_acesso || "ilimitado",
-          data_expiracao_acesso: profile.data_expiracao_acesso,
-          dias_acesso_restantes: profile.dias_acesso_restantes,
-          ultimo_acesso: profile.ultimo_acesso,
-          is_admin: profile.is_admin || false,
-        }))
-
-        setUsers(userProfiles)
-        calculateStats(userProfiles, setStats)
+      const response = await fetch("/api/admin/users", { cache: "no-store" })
+      if (response.status === 401) {
+        router.replace("/auth/login")
         return
       }
+      if (response.status === 403) {
+        router.replace("/dashboard")
+        return
+      }
+      if (!response.ok) throw new Error("Não foi possível carregar os usuários")
 
       const { users: userProfiles } = await response.json()
-      setUsers(userProfiles || [])
-
-      // Calculate stats
-      calculateStats(userProfiles, setStats)
+      const profiles = (userProfiles || []) as UserProfile[]
+      setUsers(profiles)
+      calculateStats(profiles, setStats)
     } catch (error) {
-      console.error("Error loading users:", error)
+      console.error("Erro ao carregar usuários administrativos:", error)
     } finally {
       setLoading(false)
     }
-  }
+  }, [router])
+
+  useEffect(() => {
+    void loadUsers()
+  }, [loadUsers])
 
   const handleEditUser = (user: UserProfile) => {
     setSelectedUser(user)
@@ -262,9 +228,12 @@ export default function AdminPanelPage() {
     }
   }
 
-  const handleLogout = () => {
-    sessionStorage.removeItem("admin_authenticated")
-    router.push("/auth/login")
+  const handleLogout = async () => {
+    try {
+      await createClient().auth.signOut()
+    } finally {
+      router.replace("/auth/login")
+    }
   }
 
   const filteredUsers = users.filter((user) => {
@@ -305,7 +274,7 @@ export default function AdminPanelPage() {
     }
   }
 
-  if (!isAuthenticated) {
+  if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
