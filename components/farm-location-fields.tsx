@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import type { FarmLocationFormValue } from "@/lib/farm-location"
+import { parseCoordinate, type CoordinateAxis, type FarmLocationFormValue } from "@/lib/farm-location"
 
 const ESTADOS_BRASILEIROS = [
   { uf: "AC", nome: "Acre" },
@@ -177,39 +177,39 @@ export function FarmLocationFields({ value, onChange }: FarmLocationFieldsProps)
       <div className="space-y-2">
         <div>
           <Label>Coordenadas</Label>
-          <p className="text-sm text-muted-foreground">Latitude e longitude em graus decimais.</p>
+          <p className="text-sm text-muted-foreground">
+            Informe em graus decimais ou graus, minutos e segundos. O formato é identificado automaticamente.
+          </p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-latitude`}>Latitude</Label>
-            <Input
-              id={`${id}-latitude`}
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="-90"
-              max="90"
-              value={value.latitude}
-              onChange={(event) => onChange({ ...value, latitude: event.target.value })}
-              placeholder="Ex.: -15.7801"
-              autoComplete="off"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-longitude`}>Longitude</Label>
-            <Input
-              id={`${id}-longitude`}
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="-180"
-              max="180"
-              value={value.longitude}
-              onChange={(event) => onChange({ ...value, longitude: event.target.value })}
-              placeholder="Ex.: -47.9292"
-              autoComplete="off"
-            />
-          </div>
+          {(["latitude", "longitude"] as const).map((axis: CoordinateAxis) => {
+            const fieldId = `${id}-${axis}`
+            const input = value[axis]
+            const parsed = input.trim() ? parseCoordinate(input, axis) : null
+            const formatText = parsed?.ok
+              ? parsed.format === "decimal" ? "Formato identificado: graus decimais" : "Formato identificado: graus, minutos e segundos"
+              : input.trim() ? "Formato não reconhecido para esta coordenada" : ""
+
+            return (
+              <div key={axis} className="space-y-2">
+                <Label htmlFor={fieldId}>{axis === "latitude" ? "Latitude" : "Longitude"}</Label>
+                <Input
+                  id={fieldId}
+                  type="text"
+                  inputMode="decimal"
+                  value={input}
+                  onChange={(event) => onChange({ ...value, [axis]: event.target.value })}
+                  placeholder={axis === "latitude" ? "-15,7801 ou 15° 46' 48\" S" : "-47,9292 ou 47° 55' 45\" W"}
+                  autoComplete="off"
+                  aria-describedby={`${fieldId}-format`}
+                  aria-invalid={input.trim() !== "" && !parsed?.ok}
+                />
+                <p id={`${fieldId}-format`} className="text-xs text-muted-foreground" aria-live="polite">
+                  {formatText}
+                </p>
+              </div>
+            )
+          })}
         </div>
       </div>
     </section>
