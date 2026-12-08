@@ -1,26 +1,21 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { getSupabasePublicConfig } from "./config"
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
   })
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const supabaseConfig = getSupabasePublicConfig()
 
-  if (!supabaseUrl || !supabaseAnonKey) {
-    console.log("[v0] Missing Supabase environment variables - continuing without auth:", {
-      url: !!supabaseUrl,
-      key: !!supabaseAnonKey,
-    })
-    // Return early if environment variables are missing - allow all requests to proceed
-    return supabaseResponse
+  if (!supabaseConfig) {
+    return NextResponse.json({ error: "Supabase não está configurado" }, { status: 503 })
   }
 
   // With Fluid compute, don't put this client in a global environment
   // variable. Always create a new one on each request.
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+  const supabase = createServerClient(supabaseConfig.url, supabaseConfig.key, {
     cookies: {
       getAll() {
         return request.cookies.getAll()
@@ -47,9 +42,8 @@ export async function updateSession(request: NextRequest) {
       data: { user: authUser },
     } = await supabase.auth.getUser()
     user = authUser
-  } catch (error) {
-    console.log("[v0] Supabase auth error in middleware (handled gracefully):", error)
-    // Continue without user authentication if there's a network error
+  } catch {
+    return NextResponse.json({ error: "Autenticação temporariamente indisponível" }, { status: 503 })
   }
 
   const isPublicPath =

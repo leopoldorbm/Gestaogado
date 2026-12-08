@@ -10,18 +10,9 @@ import Link from "next/link"
 export default async function DashboardPage() {
   const supabase = await createClient()
 
-  try {
-    const { data, error } = await supabase.auth.getUser()
-    if (error || !data?.user) {
-      // Only redirect if we have a real Supabase configuration
-      const hasSupabaseConfig = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-      if (hasSupabaseConfig) {
-        redirect("/auth/login")
-      }
-      // If no Supabase config, continue without authentication
-    }
-  } catch (error) {
-    console.log("[v0] Authentication check failed, continuing without auth:", error)
+  const { data, error } = await supabase.auth.getUser()
+  if (error || !data.user) {
+    redirect("/auth/login")
   }
 
   return (

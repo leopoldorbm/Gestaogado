@@ -27,9 +27,8 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
     if (error) {
       // If we get an auth error (invalid credentials), that means the connection works!
       if (
-        error.message.includes("Invalid login credentials") ||
-        error.message.includes("invalid") ||
-        error.message.includes("Email not confirmed")
+        error.message.toLowerCase().includes("invalid login credentials") ||
+        error.message.toLowerCase().includes("email not confirmed")
       ) {
         console.log("[v0] Health check: Supabase auth endpoint is accessible (got expected auth error)")
         return {
@@ -44,7 +43,7 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
           isHealthy: false,
           error: "Não foi possível conectar ao Supabase",
           details:
-            "O servidor Supabase não está acessível. Possíveis causas: (1) Projeto pausado no Supabase, (2) Credenciais incorretas, (3) Restrições de rede no ambiente de preview. Você pode usar o modo de demonstração para testar a interface.",
+            "O Supabase não respondeu. Verifique a URL, a chave pública e a disponibilidade de rede do ambiente.",
         }
       }
 
@@ -71,7 +70,7 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
         isHealthy: false,
         error: "Falha na conexão de rede",
         details:
-          "O Supabase não está acessível. Isso pode acontecer se: (1) O projeto está pausado, (2) As credenciais estão incorretas, (3) Há restrições de rede. Use o modo de demonstração para testar a interface.",
+          "Verifique a URL, a chave pública e a disponibilidade de rede do ambiente.",
       }
     }
 
