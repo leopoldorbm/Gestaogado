@@ -5,6 +5,12 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from "
 interface Fazenda {
   id: string
   nome: string
+  cidade?: string | null
+  estado?: string | null
+  fora_do_brasil?: boolean | null
+  latitude?: number | null
+  longitude?: number | null
+  localizacao?: string | null
 }
 
 interface FarmContextType {

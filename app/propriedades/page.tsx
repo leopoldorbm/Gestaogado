@@ -29,14 +29,32 @@ import { Badge } from "@/components/ui/badge"
 import { Plus, Pencil, Trash2, Building2, MapPin, Calendar, Loader2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
+import { FarmLocationFields } from "@/components/farm-location-fields"
+import {
+  normalizeFarmLocation,
+  type FarmLocationFormValue,
+} from "@/lib/farm-location"
 
 interface Fazenda {
   id: string
   nome: string
   localizacao: string | null
+  cidade: string | null
+  estado: string | null
+  fora_do_brasil: boolean
+  latitude: number | null
+  longitude: number | null
   area_total: number | null
   created_at: string
   user_id: string
+}
+
+const EMPTY_FARM_LOCATION: FarmLocationFormValue = {
+  cidade: "",
+  estado: "",
+  fora_do_brasil: false,
+  latitude: "",
+  longitude: "",
 }
 
 export default function PropriedadesPage() {
@@ -53,7 +71,9 @@ export default function PropriedadesPage() {
     nome: "",
     localizacao: "",
     area_total: "",
+    location: EMPTY_FARM_LOCATION,
   })
+  const [locationError, setLocationError] = useState<string | null>(null)
 
   const supabase = createClient()
 
@@ -90,17 +110,32 @@ export default function PropriedadesPage() {
         nome: fazenda.nome,
         localizacao: fazenda.localizacao || "",
         area_total: fazenda.area_total?.toString() || "",
+        location: {
+          cidade: fazenda.cidade || "",
+          estado: fazenda.estado || "",
+          fora_do_brasil: fazenda.fora_do_brasil || false,
+          latitude: fazenda.latitude?.toString() || "",
+          longitude: fazenda.longitude?.toString() || "",
+        },
       })
     } else {
       setEditingFazenda(null)
-      setFormData({ nome: "", localizacao: "", area_total: "" })
+      setFormData({ nome: "", localizacao: "", area_total: "", location: EMPTY_FARM_LOCATION })
     }
+    setLocationError(null)
     setIsDialogOpen(true)
   }
 
   const handleSave = async () => {
     if (!formData.nome.trim()) return
 
+    const locationResult = normalizeFarmLocation(formData.location)
+    if (!locationResult.ok) {
+      setLocationError(locationResult.error)
+      return
+    }
+
+    setLocationError(null)
     setSaving(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
@@ -109,6 +144,7 @@ export default function PropriedadesPage() {
       const fazendaData = {
         nome: formData.nome.trim(),
         localizacao: formData.localizacao.trim() || null,
+        ...locationResult.data,
         area_total: formData.area_total ? parseFloat(formData.area_total) : null,
         user_id: user.id,
       }
@@ -193,7 +229,7 @@ export default function PropriedadesPage() {
               Nova Propriedade
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {editingFazenda ? "Editar Propriedade" : "Nova Propriedade"}
@@ -235,6 +271,16 @@ export default function PropriedadesPage() {
                   placeholder="Ex: 500"
                 />
               </div>
+              <FarmLocationFields
+                value={formData.location}
+                onChange={(location) => {
+                  setFormData((current) => ({ ...current, location }))
+                  setLocationError(null)
+                }}
+              />
+              {locationError && (
+                <p role="alert" className="text-sm text-destructive">{locationError}</p>
+              )}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsDialogOpen(false)} className="bg-transparent">
@@ -308,6 +354,21 @@ export default function PropriedadesPage() {
                     <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
                     <span>{fazenda.localizacao}</span>
                   </div>
+                )}
+                {(fazenda.cidade || fazenda.estado || fazenda.fora_do_brasil) && (
+                  <div className="flex items-start gap-2 text-sm text-muted-foreground mb-2">
+                    <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
+                    <span>
+                      {fazenda.fora_do_brasil
+                        ? "Fora do Brasil"
+                        : [fazenda.cidade, fazenda.estado].filter(Boolean).join(", ")}
+                    </span>
+                  </div>
+                )}
+                {fazenda.latitude !== null && fazenda.longitude !== null && (
+                  <p className="mb-2 pl-6 text-xs text-muted-foreground">
+                    {fazenda.latitude}, {fazenda.longitude}
+                  </p>
                 )}
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Calendar className="h-4 w-4" />

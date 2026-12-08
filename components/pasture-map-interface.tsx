@@ -1,5 +1,6 @@
 "use client"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useCallback, type FormEvent } from "react"
+import useSWR from "swr"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -22,9 +23,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, Leaf, Plus, AlertCircle, Building2 } from "lucide-react"
+import { Trash2, Save, X, Layers, Satellite, Map, Navigation, Users, Calendar, Leaf, Plus, AlertCircle, Building2, Search } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
+import { hasValidCoordinates } from "@/lib/farm-location"
 
 interface Pasture {
   id: string
@@ -85,6 +87,46 @@ declare global {
   }
 }
 
+interface MapCoordinates {
+  latitude: number
+  longitude: number
+}
+
+function parseCoordinateSearch(value: string): MapCoordinates | "invalid-range" | null {
+  const parts = value.includes(";")
+    ? value.split(";").map((part) => part.trim().replace(",", "."))
+    : value.split(/[ ,\s]+/).map((part) => part.trim()).filter(Boolean)
+
+  if (parts.length !== 2 || parts.some((part) => part === "" || !Number.isFinite(Number(part)))) {
+    return null
+  }
+
+  const [latitude, longitude] = parts.map(Number)
+  if (!hasValidCoordinates(latitude, longitude)) return "invalid-range"
+
+  return { latitude, longitude }
+}
+
+async function geocodePlace(query: string): Promise<MapCoordinates | null> {
+  const url = new URL("https://nominatim.openstreetmap.org/search")
+  url.searchParams.set("format", "jsonv2")
+  url.searchParams.set("limit", "1")
+  url.searchParams.set("accept-language", "pt-BR")
+  url.searchParams.set("q", query)
+
+  const response = await fetch(url.toString(), {
+    headers: { Accept: "application/json" },
+  })
+  if (!response.ok) throw new Error("Não foi possível consultar o serviço de localização")
+
+  const results = (await response.json()) as Array<{ lat: string; lon: string }>
+  const latitude = Number(results[0]?.lat)
+  const longitude = Number(results[0]?.lon)
+  if (!hasValidCoordinates(latitude, longitude)) return null
+
+  return { latitude, longitude }
+}
+
 export default function PastureMapInterface() {
   const { selectedFarm, fazendas } = useFarm()
   const [pastures, setPastures] = useState<Pasture[]>([])
@@ -100,6 +142,9 @@ export default function PastureMapInterface() {
   const [error, setError] = useState<string | null>(null)
   const [mapInitialized, setMapInitialized] = useState(false)
   const [mapType, setMapType] = useState<"satellite" | "street" | "terrain">("satellite")
+  const [mapSearchTerm, setMapSearchTerm] = useState("")
+  const [mapSearchError, setMapSearchError] = useState<string | null>(null)
+  const [searchingMap, setSearchingMap] = useState(false)
   
   // Dialog states
   const [isOcupacaoDialogOpen, setIsOcupacaoDialogOpen] = useState(false)
@@ -124,9 +169,76 @@ export default function PastureMapInterface() {
   const drawControlRef = useRef<any>(null)
   const drawnItemsRef = useRef<any>(null)
   const mapContainerRef = useRef<HTMLDivElement>(null)
+  const searchMarkerRef = useRef<any>(null)
+  const manualMapSearchRef = useRef(false)
   const supabase = createClient()
 
-  const selectedFarmName = fazendas.find((f) => f.id === selectedFarm)?.nome || "Todas as Fazendas"
+  const selectedFarmData = fazendas.find((fazenda) => fazenda.id === selectedFarm)
+  const selectedFarmName = selectedFarmData?.nome || "Todas as Fazendas"
+  const selectedFarmCoordinates =
+    selectedFarmData && hasValidCoordinates(selectedFarmData.latitude, selectedFarmData.longitude)
+      ? {
+          latitude: Number(selectedFarmData.latitude),
+          longitude: Number(selectedFarmData.longitude),
+        }
+      : null
+  const farmGeocodeQuery = selectedFarmData && !selectedFarmCoordinates
+    ? [
+        selectedFarmData.cidade,
+        selectedFarmData.estado,
+        selectedFarmData.cidade && !selectedFarmData.fora_do_brasil ? "Brasil" : null,
+        !selectedFarmData.cidade ? selectedFarmData.localizacao : null,
+      ].filter(Boolean).join(", ")
+    : null
+  const { data: geocodedFarmLocation } = useSWR(
+    farmGeocodeQuery ? `farm-geocode:${farmGeocodeQuery}` : null,
+    (key: string) => geocodePlace(key.slice("farm-geocode:".length)),
+    { dedupingInterval: 86_400_000, revalidateOnFocus: false, shouldRetryOnError: false },
+  )
+
+  const centerMapAt = useCallback((latitude: number, longitude: number, zoom: number, label: string) => {
+    const map = mapRef.current
+    if (!map || !hasValidCoordinates(latitude, longitude)) return
+
+    map.setView([latitude, longitude], zoom)
+    if (searchMarkerRef.current) map.removeLayer(searchMarkerRef.current)
+    searchMarkerRef.current = window.L.marker([latitude, longitude]).addTo(map)
+    const popupContent = document.createElement("span")
+    popupContent.textContent = label
+    searchMarkerRef.current.bindPopup(popupContent)
+  }, [])
+
+  const handleMapSearch = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const query = mapSearchTerm.trim()
+    if (!query) return
+
+    manualMapSearchRef.current = true
+    setSearchingMap(true)
+    setMapSearchError(null)
+    try {
+      const coordinates = parseCoordinateSearch(query)
+      if (coordinates === "invalid-range") {
+        setMapSearchError("As coordenadas devem estar entre -90/90 de latitude e -180/180 de longitude.")
+        return
+      }
+      if (coordinates) {
+        centerMapAt(coordinates.latitude, coordinates.longitude, 15, "Coordenadas pesquisadas")
+        return
+      }
+
+      const place = await geocodePlace(query)
+      if (!place) {
+        setMapSearchError("Nenhum local encontrado. Tente informar cidade, estado ou coordenadas.")
+        return
+      }
+      centerMapAt(place.latitude, place.longitude, 13, query)
+    } catch {
+      setMapSearchError("Não foi possível buscar o local agora. Tente novamente.")
+    } finally {
+      setSearchingMap(false)
+    }
+  }
 
   useEffect(() => {
     loadData()
@@ -135,6 +247,41 @@ export default function PastureMapInterface() {
   useEffect(() => {
     initializeLeafletMap()
   }, [])
+
+  useEffect(() => {
+    manualMapSearchRef.current = false
+  }, [selectedFarm])
+
+  useEffect(() => {
+    if (!mapInitialized || !selectedFarm || manualMapSearchRef.current) return
+
+    if (selectedFarmCoordinates) {
+      centerMapAt(
+        selectedFarmCoordinates.latitude,
+        selectedFarmCoordinates.longitude,
+        16,
+        selectedFarmName,
+      )
+    } else if (geocodedFarmLocation) {
+      centerMapAt(
+        geocodedFarmLocation.latitude,
+        geocodedFarmLocation.longitude,
+        12,
+        [selectedFarmData?.cidade, selectedFarmData?.estado].filter(Boolean).join(", ") || selectedFarmName,
+      )
+    }
+  }, [
+    mapInitialized,
+    selectedFarm,
+    centerMapAt,
+    selectedFarmCoordinates?.latitude,
+    selectedFarmCoordinates?.longitude,
+    geocodedFarmLocation?.latitude,
+    geocodedFarmLocation?.longitude,
+    selectedFarmData?.cidade,
+    selectedFarmData?.estado,
+    selectedFarmName,
+  ])
 
   const loadData = async () => {
     try {
@@ -207,15 +354,19 @@ export default function PastureMapInterface() {
       }
 
       const lastPastureLocation = localStorage.getItem("lastPastureLocation")
-      let initialCenter = [-16.6869, -49.2648]
-      let initialZoom = 12
+      let initialCenter = selectedFarmCoordinates
+        ? [selectedFarmCoordinates.latitude, selectedFarmCoordinates.longitude]
+        : [-16.6869, -49.2648]
+      let initialZoom = selectedFarmCoordinates ? 16 : 12
 
-      if (lastPastureLocation) {
+      if (!selectedFarmCoordinates && lastPastureLocation) {
         try {
           const location = JSON.parse(lastPastureLocation)
-          initialCenter = [location.lat, location.lng]
-          initialZoom = 16
-        } catch (e) {}
+          if (hasValidCoordinates(location.lat, location.lng)) {
+            initialCenter = [location.lat, location.lng]
+            initialZoom = 16
+          }
+        } catch {}
       }
 
       const map = window.L.map(mapContainerRef.current, {
@@ -329,6 +480,14 @@ export default function PastureMapInterface() {
       mapRef.current = map
       drawControlRef.current = drawControl
       drawnItemsRef.current = drawnItems
+      if (selectedFarmCoordinates) {
+        centerMapAt(
+          selectedFarmCoordinates.latitude,
+          selectedFarmCoordinates.longitude,
+          16,
+          selectedFarmName,
+        )
+      }
       setMapInitialized(true)
       setLoading(false)
     } catch (error) {
@@ -712,13 +871,56 @@ export default function PastureMapInterface() {
                   Mapeamento de Pastos
                 </div>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => mapRef.current?.setView([-16.6869, -49.2648], 12)} className="bg-transparent">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="Centralizar na fazenda selecionada"
+                    title="Centralizar na fazenda selecionada"
+                    onClick={() => {
+                      if (selectedFarmCoordinates) {
+                        centerMapAt(selectedFarmCoordinates.latitude, selectedFarmCoordinates.longitude, 16, selectedFarmName)
+                      } else if (geocodedFarmLocation) {
+                        centerMapAt(geocodedFarmLocation.latitude, geocodedFarmLocation.longitude, 12, selectedFarmName)
+                      } else {
+                        mapRef.current?.setView([-16.6869, -49.2648], 12)
+                      }
+                    }}
+                    className="bg-transparent"
+                  >
                     <Navigation className="h-4 w-4" />
                   </Button>
                 </div>
               </CardTitle>
             </CardHeader>
             <CardContent>
+              <form onSubmit={handleMapSearch} className="mb-4 flex flex-col gap-2 sm:flex-row">
+                <div className="min-w-0 flex-1">
+                  <Label className="sr-only" htmlFor="pasture-map-search">
+                    Buscar por coordenadas ou local
+                  </Label>
+                  <Input
+                    id="pasture-map-search"
+                    value={mapSearchTerm}
+                    onChange={(event) => setMapSearchTerm(event.target.value)}
+                    placeholder="Coordenadas (ex.: -15.78, -47.92) ou cidade, estado"
+                    autoComplete="off"
+                    aria-describedby={mapSearchError ? "pasture-map-search-error" : undefined}
+                    aria-invalid={Boolean(mapSearchError)}
+                  />
+                </div>
+                <Button type="submit" disabled={searchingMap || loading || !mapSearchTerm.trim()}>
+                  <Search className="mr-2 h-4 w-4" />
+                  {searchingMap ? "Buscando..." : "Buscar no mapa"}
+                </Button>
+              </form>
+              <p className="-mt-2 mb-3 text-xs text-muted-foreground">
+                A busca de locais usa dados do OpenStreetMap.
+              </p>
+              {mapSearchError && (
+                <p id="pasture-map-search-error" role="alert" className="mb-3 text-sm text-destructive">
+                  {mapSearchError}
+                </p>
+              )}
               <div className="relative">
                 <div
                   ref={mapContainerRef}

@@ -51,7 +51,7 @@ export function AppHeader() {
 
         const { data: farmsData, error } = await supabase
           .from("fazendas")
-          .select("id, nome")
+          .select("id, nome, cidade, estado, fora_do_brasil, latitude, longitude, localizacao")
           .eq("user_id", user.id)
           .order("nome")
 
