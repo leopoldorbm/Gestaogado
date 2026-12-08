@@ -79,7 +79,15 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  if (user && (request.nextUrl.pathname.startsWith("/auth") || request.nextUrl.pathname === "/")) {
+  const isAccessMessage =
+    request.nextUrl.pathname === "/auth/login" &&
+    ["access", "access-check"].includes(request.nextUrl.searchParams.get("reason") ?? "")
+
+  if (
+    user &&
+    !isAccessMessage &&
+    (request.nextUrl.pathname.startsWith("/auth") || request.nextUrl.pathname === "/")
+  ) {
     const url = request.nextUrl.clone()
     url.pathname = "/dashboard"
     return NextResponse.redirect(url)

@@ -14,10 +14,20 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState, useEffect } from "react"
 
-export default function LoginPage() {
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams?: { reason?: string }
+}) {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    searchParams?.reason === "access"
+      ? "Sua conta não possui acesso ativo. Contate um administrador."
+      : searchParams?.reason === "access-check"
+        ? "Não foi possível verificar o acesso à sua conta. Tente novamente mais tarde."
+        : null,
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<"checking" | "healthy" | "unhealthy">("checking")
   const [connectionError, setConnectionError] = useState<string | null>(null)

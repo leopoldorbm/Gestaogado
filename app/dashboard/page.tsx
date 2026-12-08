@@ -15,6 +15,16 @@ export default async function DashboardPage() {
     redirect("/auth/login")
   }
 
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("status_acesso")
+    .eq("id", data.user.id)
+    .maybeSingle()
+
+  if (profileError || profile?.status_acesso !== "ativo") {
+    redirect(`/auth/login?reason=${profileError ? "access-check" : "access"}`)
+  }
+
   return (
     <div className="flex-1 w-full flex flex-col gap-6 p-6">
       <div className="flex items-center justify-between">
