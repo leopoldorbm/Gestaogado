@@ -1,24 +1,35 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Settings, LogOut, User, Building2, Home, ArrowLeft, MapPin, Plus } from "lucide-react"
+import { Separator as FarmMenuSeparator } from "@/components/ui/separator"
+import { Settings, LogOut, User, Building2, Home, ArrowLeft, MapPin, Plus, ChevronDown, Pencil, Check } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useFarm } from "@/contexts/farm-context"
 import { cn } from "@/lib/utils"
 
 export function AppHeader() {
-  const { selectedFarm, setSelectedFarm, fazendas, setFazendas, isLoading, setIsLoading } = useFarm()
+  const {
+    selectedFarmIds,
+    setSelectedFarms,
+    setPendingFarmAction,
+    fazendas,
+    setFazendas,
+    isLoading,
+    setIsLoading,
+  } = useFarm()
   const [userEmail, setUserEmail] = useState<string>("")
+  const farmMenuRef = useRef<HTMLDetailsElement>(null)
   const router = useRouter()
 
   let supabase: any
@@ -51,7 +62,7 @@ export function AppHeader() {
 
         const { data: farmsData, error } = await supabase
           .from("fazendas")
-          .select("id, nome")
+          .select("id, nome, cidade, estado, fora_do_brasil, latitude, longitude, localizacao")
           .eq("user_id", user.id)
           .order("nome")
 
@@ -60,9 +71,10 @@ export function AppHeader() {
         } else {
           setFazendas(farmsData || [])
 
-          const savedFarm = localStorage.getItem("selectedFarm")
-          if (!selectedFarm && (!savedFarm || savedFarm === "null") && farmsData && farmsData.length > 0) {
-            setSelectedFarm(farmsData[0].id)
+          const savedFarms = localStorage.getItem("selectedFarms")
+          const legacySavedFarm = localStorage.getItem("selectedFarm")
+          if (!savedFarms && !legacySavedFarm && farmsData && farmsData.length > 0) {
+            setSelectedFarms([farmsData[0].id])
           }
         }
       }
@@ -73,15 +85,23 @@ export function AppHeader() {
     }
   }
 
-  const handleFarmChange = (farmId: string | null) => {
-    setSelectedFarm(farmId)
+  const handleFarmToggle = (farmId: string, checked: boolean) => {
+    if (selectedFarmIds === null) {
+      setSelectedFarms(checked ? [farmId] : null)
+      return
+    }
+
+    const nextSelection = checked
+      ? [...selectedFarmIds, farmId]
+      : selectedFarmIds.filter((id) => id !== farmId)
+    setSelectedFarms(nextSelection.length > 0 ? nextSelection : null)
   }
 
   const handleLogout = async () => {
     if (supabase) {
       await supabase.auth.signOut()
     }
-    setSelectedFarm(null)
+    setSelectedFarms(null)
     router.push("/auth/login")
   }
 
@@ -89,14 +109,19 @@ export function AppHeader() {
     return email.split("@")[0].substring(0, 2).toUpperCase()
   }
 
-  const selectedFarmName = fazendas.find((f) => f.id === selectedFarm)?.nome
+  const selectedFarmName =
+    selectedFarmIds === null || selectedFarmIds.length === 0
+      ? "Todas as fazendas"
+      : selectedFarmIds.length === 1
+        ? fazendas.find((farm) => farm.id === selectedFarmIds[0])?.nome || "Fazenda selecionada"
+        : `${selectedFarmIds.length} fazendas selecionadas`
 
   if (isLoading) {
     return (
       <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="container flex h-14 items-center justify-between">
           <div className="flex items-center space-x-4">
-            <h1 className="text-xl font-semibold">Agro DPE</h1>
+<h1 className="hidden text-xl font-semibold md:block">Agro DPE</h1>
           </div>
           <div className="animate-pulse h-8 w-32 bg-muted rounded"></div>
         </div>
@@ -113,7 +138,7 @@ export function AppHeader() {
               variant="ghost"
               size="sm"
               onClick={() => router.push("/dashboard")}
-              className="flex items-center space-x-1 bg-transparent"
+              className="flex items-center gap-1 bg-transparent"
             >
               <Home className="h-4 w-4" />
               <span className="hidden sm:inline">Inicio</span>
@@ -128,71 +153,100 @@ export function AppHeader() {
 
           <h1 className="text-xl font-semibold">Agro DPE</h1>
 
-          {/* Farm Tabs - Next to Logo */}
-          {fazendas.length > 0 && (
-            <>
-              <div className="h-6 w-px bg-border" />
-              <div className="flex items-center bg-muted/50 rounded-lg p-1 gap-1">
-                <button
-                  onClick={() => handleFarmChange(null)}
-                  className={cn(
-                    "px-3 py-1.5 text-sm font-medium rounded-md transition-colors",
-                    selectedFarm === null
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                  )}
-                >
-                  Todas
-                </button>
-                {fazendas.slice(0, 4).map((farm) => (
-                  <button
-                    key={farm.id}
-                    onClick={() => handleFarmChange(farm.id)}
-                    className={cn(
-                      "px-3 py-1.5 text-sm font-medium rounded-md transition-colors flex items-center gap-1.5",
-                      selectedFarm === farm.id
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground hover:bg-background/50"
-                    )}
-                  >
-                    <Building2 className="h-3.5 w-3.5" />
-                    <span className="max-w-24 truncate">{farm.nome}</span>
-                  </button>
-                ))}
-                {fazendas.length > 4 && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button className="px-3 py-1.5 text-sm font-medium rounded-md text-muted-foreground hover:text-foreground hover:bg-background/50 transition-colors">
-                        +{fazendas.length - 4}
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="center">
-                      {fazendas.slice(4).map((farm) => (
-                        <DropdownMenuItem key={farm.id} onClick={() => handleFarmChange(farm.id)}>
-                          <Building2 className="h-4 w-4 mr-2" />
-                          {farm.nome}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+          <div className="h-6 w-px bg-border" />
+          <details ref={farmMenuRef} className="group relative">
+            <summary
+              aria-controls="farm-selector-content"
+              className="flex max-w-40 cursor-pointer list-none items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-56"
+            >
+              <Building2 className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{selectedFarmName}</span>
+              <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div
+              id="farm-selector-content"
+              role="region"
+              aria-label="Selecionar fazendas"
+              className="absolute left-0 top-full z-50 mt-2 max-h-96 w-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+            >
+              <button
+                type="button"
+                aria-pressed={selectedFarmIds === null}
+                onClick={() => setSelectedFarms(null)}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  selectedFarmIds === null && "bg-accent text-accent-foreground",
+                )}
+              >
+                <Building2 className="size-4" aria-hidden="true" />
+                Todas as fazendas
+                {selectedFarmIds === null && <Check className="ml-auto size-4" aria-hidden="true" />}
+              </button>
+              <div role="group" aria-label="Fazendas disponíveis" className="flex flex-col gap-1 py-1">
+                {fazendas.length === 0 ? (
+                  <p className="px-2 py-2 text-sm text-muted-foreground">Nenhuma fazenda cadastrada</p>
+                ) : (
+                  fazendas.map((farm) => (
+                    <label
+                      key={farm.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedFarmIds?.includes(farm.id) ?? false}
+                        onChange={(event) => handleFarmToggle(farm.id, event.currentTarget.checked)}
+                        className="size-4 accent-primary"
+                      />
+                      <span className="truncate">{farm.nome}</span>
+                    </label>
+                  ))
                 )}
               </div>
-            </>
-          )}
+              <FarmMenuSeparator className="my-1" />
+              <div role="group" aria-label="Ações de fazenda" className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (farmMenuRef.current) farmMenuRef.current.open = false
+                    setPendingFarmAction({ type: "create" })
+                    router.push("/propriedades")
+                  }}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Nova fazenda
+                </button>
+                {selectedFarmIds?.length === 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (farmMenuRef.current) farmMenuRef.current.open = false
+                      setPendingFarmAction({ type: "edit", farmId: selectedFarmIds[0] })
+                      router.push("/propriedades")
+                    }}
+                    className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Pencil className="size-4" aria-hidden="true" />
+                    Editar fazenda selecionada
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (farmMenuRef.current) farmMenuRef.current.open = false
+                    router.push("/propriedades")
+                  }}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <MapPin className="size-4" aria-hidden="true" />
+                  Gerenciar fazendas
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div className="flex items-center space-x-2">
-          {fazendas.length === 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => router.push("/propriedades")}
-              className="bg-transparent"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Criar Fazenda
-            </Button>
-          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="relative h-8 w-8 rounded-full bg-transparent">

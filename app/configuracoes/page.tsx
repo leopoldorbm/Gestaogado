@@ -22,6 +22,7 @@ import { toast } from "@/components/ui/use-toast"
 import { Building2, User, Lock, Trash2, Plus, Save } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
+import { useFarm } from "@/contexts/farm-context"
 
 interface Farm {
   id: string
@@ -56,6 +57,7 @@ export default function ConfiguracoesPage() {
 
   const supabase = createClient()
   const router = useRouter()
+  const { selectedFarmIds, setSelectedFarms, setFazendas } = useFarm()
 
   useEffect(() => {
     loadUserData()
@@ -89,6 +91,7 @@ export default function ConfiguracoesPage() {
         })
       } else {
         setFarms(farmsData || [])
+        setFazendas(farmsData || [])
       }
     } catch (error) {
       console.error("[v0] Error loading user data:", error)
@@ -165,12 +168,12 @@ export default function ConfiguracoesPage() {
           title: "Sucesso",
           description: "Fazenda deletada com sucesso",
         })
-        loadUserData()
-
-        // Clear selected farm if it was deleted
-        const selectedFarm = localStorage.getItem("selectedFarm")
-        if (selectedFarm === farmId) {
-          localStorage.removeItem("selectedFarm")
+        const remainingFarms = farms.filter((farm) => farm.id !== farmId)
+        setFarms(remainingFarms)
+        setFazendas(remainingFarms)
+        if (selectedFarmIds?.includes(farmId)) {
+          const remainingFarmIds = selectedFarmIds.filter((id) => id !== farmId)
+          setSelectedFarms(remainingFarmIds.length > 0 ? remainingFarmIds : null)
         }
       }
     } catch (error) {

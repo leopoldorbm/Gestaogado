@@ -7,6 +7,19 @@ import { Cog as Cow, BarChart3, AlertTriangle, TrendingUp, Database } from "luci
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
 
+interface DashboardAnimal {
+  id: string
+  sexo: string | null
+  valor_compra: number | string | null
+  status_reproducao: string | null
+}
+
+interface WeighingRecord {
+  gado_id: string
+  peso: number | string
+  data_pesagem: string
+}
+
 interface DashboardData {
   totalAnimals: number
   totalMales: number
@@ -30,15 +43,15 @@ export function DashboardStats() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isCheckingDatabase, setIsCheckingDatabase] = useState(false)
-  const { selectedFarm } = useFarm()
+  const { selectedFarmIds } = useFarm()
 
   useEffect(() => {
-    loadDashboardData(selectedFarm)
-  }, [selectedFarm])
+    loadDashboardData(selectedFarmIds)
+  }, [selectedFarmIds])
 
-  const loadDashboardData = async (farmId?: string | null) => {
+  const loadDashboardData = async (farmIds: string[] | null) => {
     try {
-      console.log("[v0] Attempting to load dashboard data for farm:", farmId)
+      console.log("[v0] Attempting to load dashboard data for farm:", farmIds)
       setLoading(true)
       setError(null)
 
@@ -53,31 +66,42 @@ export function DashboardStats() {
         .select("id, sexo, valor_compra, status_reproducao, data_entrada, fazenda_id")
         .eq("ativo", true)
 
-      if (farmId && farmId !== "all" && farmId !== "null" && farmId !== null) {
-        animalsQuery = animalsQuery.eq("fazenda_id", farmId)
+      if (farmIds && farmIds.length > 0) {
+        animalsQuery = animalsQuery.in("fazenda_id", farmIds)
       }
 
-      const { data: animals, error: animalsError } = (await Promise.race([animalsQuery, timeoutPromise])) as any
+      const { data: animals, error: animalsError } = (await Promise.race([animalsQuery, timeoutPromise])) as {
+        data: DashboardAnimal[] | null
+        error: unknown
+      }
 
       if (animalsError) {
         console.error("Error fetching animals:", animalsError)
         throw animalsError
       }
 
-      let weighingsQuery = supabase
-        .from("pesagens")
-        .select("gado_id, peso, data_pesagem")
-        .order("data_pesagem", { ascending: false })
+      let weighings: WeighingRecord[] = []
+      if (!farmIds || (animals?.length ?? 0) > 0) {
+        let weighingsQuery = supabase
+          .from("pesagens")
+          .select("gado_id, peso, data_pesagem")
+          .order("data_pesagem", { ascending: false })
 
-      if (farmId && farmId !== "all" && farmId !== "null" && farmId !== null && animals && animals.length > 0) {
-        const animalIds = animals.map((animal) => animal.id)
-        weighingsQuery = weighingsQuery.in("gado_id", animalIds)
-      }
+        if (farmIds) {
+          const animalIds = (animals ?? []).map((animal) => animal.id)
+          weighingsQuery = weighingsQuery.in("gado_id", animalIds)
+        }
 
-      const { data: weighings, error: weighingsError } = (await Promise.race([weighingsQuery, timeoutPromise])) as any
+        const { data: weighingsData, error: weighingsError } = (await Promise.race([
+          weighingsQuery,
+          timeoutPromise,
+        ])) as { data: WeighingRecord[] | null; error: unknown }
 
-      if (weighingsError) {
-        console.error("Error fetching weighings:", weighingsError)
+        if (weighingsError) {
+          console.error("Error fetching weighings:", weighingsError)
+        } else {
+          weighings = weighingsData || []
+        }
       }
 
       const totalAnimals = animals?.length || 0
@@ -99,7 +123,7 @@ export function DashboardStats() {
 
       const totalValue =
         animals?.reduce((sum, animal) => {
-          return sum + (Number.parseFloat(animal.valor_compra) || 0)
+          return sum + (Number(animal.valor_compra) || 0)
         }, 0) || 0
 
       let averageWeight = 0
@@ -115,7 +139,7 @@ export function DashboardStats() {
         })
 
         const totalWeight = Array.from(latestWeighings.values()).reduce((sum, weighing) => {
-          return sum + (Number.parseFloat(weighing.peso) || 0)
+          return sum + (Number(weighing.peso) || 0)
         }, 0)
 
         averageWeight = latestWeighings.size > 0 ? Math.round(totalWeight / latestWeighings.size) : 0
@@ -148,7 +172,7 @@ export function DashboardStats() {
         totalValue,
       }
 
-      console.log("[v0] Successfully loaded cattle data:", totalAnimals, "animals for farm:", farmId)
+      console.log("[v0] Successfully loaded cattle data:", totalAnimals, "animals for farm:", farmIds)
       setData(dashboardData)
       setError(null)
     } catch (error: any) {
@@ -174,7 +198,7 @@ export function DashboardStats() {
     setLoading(true)
 
     try {
-      await loadDashboardData(selectedFarm)
+      await loadDashboardData(selectedFarmIds)
 
       // If we successfully loaded data, show success message
       if (!error) {
@@ -300,7 +324,7 @@ export function DashboardStats() {
             <Button
               onClick={() => {
                 setError(null)
-                loadDashboardData(selectedFarm)
+                loadDashboardData(selectedFarmIds)
               }}
               variant="outline"
               className="border-orange-300 text-orange-700 hover:bg-orange-100"
@@ -329,7 +353,7 @@ export function DashboardStats() {
             <Button
               onClick={() => {
                 setError(null)
-                loadDashboardData(selectedFarm)
+                loadDashboardData(selectedFarmIds)
               }}
               variant="outline"
               className="border-yellow-300 text-yellow-700 hover:bg-yellow-100"

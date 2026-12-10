@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -29,18 +30,43 @@ import { Badge } from "@/components/ui/badge"
 import { Plus, Pencil, Trash2, Building2, MapPin, Calendar, Loader2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useFarm } from "@/contexts/farm-context"
+import { FarmLocationFields } from "@/components/farm-location-fields"
+import { sumHectares } from "@/lib/pasture-area"
+import {
+  normalizeFarmLocation,
+  type FarmLocationFormValue,
+} from "@/lib/farm-location"
 
 interface Fazenda {
   id: string
   nome: string
   localizacao: string | null
+  cidade: string | null
+  estado: string | null
+  fora_do_brasil: boolean
+  latitude: number | null
+  longitude: number | null
   area_total: number | null
   created_at: string
   user_id: string
 }
 
+const EMPTY_FARM_LOCATION: FarmLocationFormValue = {
+  cidade: "",
+  estado: "",
+  fora_do_brasil: false,
+  latitude: "",
+  longitude: "",
+}
+
 export default function PropriedadesPage() {
-  const { setFazendas, setSelectedFarm } = useFarm()
+  const {
+    selectedFarmIds,
+    setFazendas,
+    setSelectedFarms,
+    pendingFarmAction,
+    setPendingFarmAction,
+  } = useFarm()
   const [propriedades, setPropriedades] = useState<Fazenda[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -52,8 +78,9 @@ export default function PropriedadesPage() {
   const [formData, setFormData] = useState({
     nome: "",
     localizacao: "",
-    area_total: "",
+    location: EMPTY_FARM_LOCATION,
   })
+  const [locationError, setLocationError] = useState<string | null>(null)
 
   const supabase = createClient()
 
@@ -74,8 +101,33 @@ export default function PropriedadesPage() {
         .order("nome")
 
       if (error) throw error
-      setPropriedades(data || [])
-      setFazendas(data || [])
+
+      const farms = data || []
+      const farmIds = farms.map((farm) => farm.id)
+      let pastures: Array<{ fazenda_id: string; area_hectares: number | string | null }> = []
+
+      if (farmIds.length > 0) {
+        const { data: pastureRows, error: pastureError } = await supabase
+          .from("pastos")
+          .select("fazenda_id, area_hectares")
+          .in("fazenda_id", farmIds)
+        if (pastureError) throw pastureError
+        pastures = pastureRows || []
+      }
+
+      const areasByFarm = new Map<string, Array<{ area_hectares: number | string | null }>>()
+      pastures.forEach((pasture) => {
+        const areas = areasByFarm.get(pasture.fazenda_id) || []
+        areas.push({ area_hectares: pasture.area_hectares })
+        areasByFarm.set(pasture.fazenda_id, areas)
+      })
+
+      const farmsWithCalculatedArea = farms.map((farm) => ({
+        ...farm,
+        area_total: sumHectares(areasByFarm.get(farm.id) || []),
+      }))
+      setPropriedades(farmsWithCalculatedArea)
+      setFazendas(farmsWithCalculatedArea)
     } catch (error) {
       console.error("Erro ao carregar propriedades:", error)
     } finally {
@@ -89,18 +141,45 @@ export default function PropriedadesPage() {
       setFormData({
         nome: fazenda.nome,
         localizacao: fazenda.localizacao || "",
-        area_total: fazenda.area_total?.toString() || "",
+        location: {
+          cidade: fazenda.cidade || "",
+          estado: fazenda.estado || "",
+          fora_do_brasil: fazenda.fora_do_brasil || false,
+          latitude: fazenda.latitude?.toString() || "",
+          longitude: fazenda.longitude?.toString() || "",
+        },
       })
     } else {
       setEditingFazenda(null)
-      setFormData({ nome: "", localizacao: "", area_total: "" })
+      setFormData({ nome: "", localizacao: "", location: EMPTY_FARM_LOCATION })
     }
+    setLocationError(null)
     setIsDialogOpen(true)
   }
+
+  useEffect(() => {
+    if (loading || !pendingFarmAction) return
+
+    if (pendingFarmAction.type === "create") {
+      handleOpenDialog()
+    } else {
+      const farmToEdit = propriedades.find((fazenda) => fazenda.id === pendingFarmAction.farmId)
+      if (farmToEdit) handleOpenDialog(farmToEdit)
+    }
+
+    setPendingFarmAction(null)
+  }, [loading, propriedades, pendingFarmAction, setPendingFarmAction])
 
   const handleSave = async () => {
     if (!formData.nome.trim()) return
 
+    const locationResult = normalizeFarmLocation(formData.location)
+    if (!locationResult.ok) {
+      setLocationError(locationResult.error)
+      return
+    }
+
+    setLocationError(null)
     setSaving(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
@@ -109,7 +188,7 @@ export default function PropriedadesPage() {
       const fazendaData = {
         nome: formData.nome.trim(),
         localizacao: formData.localizacao.trim() || null,
-        area_total: formData.area_total ? parseFloat(formData.area_total) : null,
+        ...locationResult.data,
         user_id: user.id,
       }
 
@@ -151,7 +230,10 @@ export default function PropriedadesPage() {
       if (error) throw error
 
       await loadPropriedades()
-      setSelectedFarm(null)
+      if (selectedFarmIds?.includes(fazendaToDelete.id)) {
+        const remainingFarmIds = selectedFarmIds.filter((farmId) => farmId !== fazendaToDelete.id)
+        setSelectedFarms(remainingFarmIds.length > 0 ? remainingFarmIds : null)
+      }
       setIsDeleteDialogOpen(false)
       setFazendaToDelete(null)
     } catch (error) {
@@ -193,7 +275,7 @@ export default function PropriedadesPage() {
               Nova Propriedade
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {editingFazenda ? "Editar Propriedade" : "Nova Propriedade"}
@@ -224,22 +306,34 @@ export default function PropriedadesPage() {
                   rows={2}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="area_total">Area Total (hectares)</Label>
-                <Input
-                  id="area_total"
-                  type="number"
-                  step="0.01"
-                  value={formData.area_total}
-                  onChange={(e) => setFormData({ ...formData, area_total: e.target.value })}
-                  placeholder="Ex: 500"
-                />
+              <div className="rounded-md border bg-muted/30 p-3">
+                <p className="text-sm font-medium">Área total calculada</p>
+                <p className="mt-1 text-lg font-semibold">
+                  {editingFazenda
+                    ? `${(editingFazenda.area_total || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} ha`
+                    : "Será calculada após mapear os pastos"}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Soma das áreas dos pastos cadastrados nesta propriedade.
+                </p>
               </div>
+              <FarmLocationFields
+                value={formData.location}
+                onChange={(location) => {
+                  setFormData((current) => ({ ...current, location }))
+                  setLocationError(null)
+                }}
+              />
+              {locationError && (
+                <p role="alert" className="text-sm text-destructive">{locationError}</p>
+              )}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsDialogOpen(false)} className="bg-transparent">
+              <DialogClose
+                className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 Cancelar
-              </Button>
+              </DialogClose>
               <Button onClick={handleSave} disabled={saving || !formData.nome.trim()}>
                 {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 {editingFazenda ? "Salvar Alteracoes" : "Cadastrar"}
@@ -275,9 +369,9 @@ export default function PropriedadesPage() {
                     </div>
                     <div>
                       <CardTitle className="text-lg">{fazenda.nome}</CardTitle>
-                      {fazenda.area_total && (
+                      {fazenda.area_total !== null && (
                         <Badge variant="secondary" className="mt-1">
-                          {fazenda.area_total.toLocaleString("pt-BR")} ha
+                          {fazenda.area_total.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} ha calculados
                         </Badge>
                       )}
                     </div>
@@ -308,6 +402,21 @@ export default function PropriedadesPage() {
                     <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
                     <span>{fazenda.localizacao}</span>
                   </div>
+                )}
+                {(fazenda.cidade || fazenda.estado || fazenda.fora_do_brasil) && (
+                  <div className="flex items-start gap-2 text-sm text-muted-foreground mb-2">
+                    <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
+                    <span>
+                      {fazenda.fora_do_brasil
+                        ? "Fora do Brasil"
+                        : [fazenda.cidade, fazenda.estado].filter(Boolean).join(", ")}
+                    </span>
+                  </div>
+                )}
+                {fazenda.latitude !== null && fazenda.longitude !== null && (
+                  <p className="mb-2 pl-6 text-xs text-muted-foreground">
+                    {fazenda.latitude}, {fazenda.longitude}
+                  </p>
                 )}
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Calendar className="h-4 w-4" />

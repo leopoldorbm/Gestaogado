@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
+import { requireSupabasePublicConfig } from "./config"
 
 /**
  * Added important comment about Fluid compute compatibility
@@ -10,29 +11,9 @@ import { cookies } from "next/headers"
 export async function createClient() {
   const cookieStore = await cookies()
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const { url, key } = requireSupabasePublicConfig()
 
-  if (!supabaseUrl || !supabaseKey) {
-    console.log("[v0] Missing Supabase environment variables on server - creating mock client")
-    // Return a mock client that prevents errors but doesn't perform real operations
-    return {
-      auth: {
-        getUser: async () => ({ data: { user: null }, error: null }),
-        signInWithPassword: async () => ({ data: null, error: { message: "Supabase not configured" } }),
-        signUp: async () => ({ data: null, error: { message: "Supabase not configured" } }),
-        signOut: async () => ({ error: null }),
-      },
-      from: () => ({
-        select: () => ({ data: [], error: null }),
-        insert: () => ({ data: null, error: { message: "Supabase not configured" } }),
-        update: () => ({ data: null, error: { message: "Supabase not configured" } }),
-        delete: () => ({ data: null, error: { message: "Supabase not configured" } }),
-      }),
-    } as any
-  }
-
-  return createServerClient(supabaseUrl, supabaseKey, {
+  return createServerClient(url, key, {
     cookies: {
       getAll() {
         return cookieStore.getAll()

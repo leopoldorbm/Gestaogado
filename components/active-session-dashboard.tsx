@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   Scale,
   Users,
@@ -16,7 +17,6 @@ import {
   ArrowLeft,
   Activity,
   Zap,
-  TrendingUp,
   Calendar,
   AlertTriangle,
 } from "lucide-react"
@@ -37,7 +37,7 @@ interface SessionAnimal {
   id: string
   idv: string
   ide?: string
-  sexo: "M" | "F"
+  sexo: "M" | "F" | "N/I"
   peso_registrado: number
   hora_registro: string
   observacoes_animal?: string
@@ -53,8 +53,7 @@ interface ActiveSessionDashboardProps {
 
 export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessions }: ActiveSessionDashboardProps) {
   const [sessionAnimals, setSessionAnimals] = useState<SessionAnimal[]>([])
-  const [currentAnimal, setCurrentAnimal] = useState<Partial<SessionAnimal>>({})
-  const [isRecording, setIsRecording] = useState(false)
+  const [lastRecordedReadingKey, setLastRecordedReadingKey] = useState<string | null>(null)
   const [sessionStartTime] = useState(new Date())
   const [manualEntry, setManualEntry] = useState({
     idv: "",
@@ -70,88 +69,67 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
 
   const {
     isConnected: scaleConnected,
+    connectionStatus,
     liveWeight,
     lastReadingTime,
     receivedData,
     connectToScale,
   } = useScaleConnection()
 
-  useEffect(() => {
-    if (scaleConnected && receivedData && receivedData.weight && receivedData.stable) {
-      console.log("[v0] Processing scale data for session:", receivedData)
-
-      const newAnimal: SessionAnimal = {
-        id: Date.now().toString(),
-        idv: receivedData.visualId || receivedData.id,
-        ide: receivedData.electronicId,
-        sexo: "M", // Default to male, can be updated later
-        peso_registrado: receivedData.weight,
-        hora_registro: new Date().toLocaleTimeString("pt-BR"),
-        observacoes_animal: `Registro automático via balança XR5000 - ${receivedData.stable ? "Peso estável" : "Peso instável"}`,
-      }
-
-      setSessionAnimals((prev) => {
-        // Check if animal already exists by IDV or IDE
-        const exists = prev.find(
-          (animal) => animal.idv === newAnimal.idv || (animal.ide && newAnimal.ide && animal.ide === newAnimal.ide),
-        )
-
-        if (!exists) {
-          console.log("[v0] Adding new animal to session:", newAnimal)
-          return [newAnimal, ...prev]
-        } else {
-          console.log("[v0] Animal already exists in session, skipping:", newAnimal.idv)
-          return prev
-        }
-      })
-
-      // Clear manual entry fields after automatic registration
-      setCurrentAnimal({})
-      setManualEntry({ idv: "", ide: "", peso: "", observacoes: "" })
-    }
-  }, [receivedData, scaleConnected])
+  const liveReadingKey = receivedData ? `${receivedData.id}:${receivedData.timestamp}` : null
 
   const addAnimalManually = () => {
-    const hasValidId = manualEntry.idv || manualEntry.ide
+    const liveReading = scaleConnected ? receivedData : null
+    const weight = liveReading?.weight ?? Number.parseFloat(manualEntry.peso)
+    const finalIdv = manualEntry.idv.trim() || liveReading?.visualId?.trim() || ""
+    const finalIde = manualEntry.ide.trim() || liveReading?.electronicId?.trim() || ""
     const hasSpecialSituation = specialSituations.brincosPerdidos || specialSituations.idvIlegivel
 
-    if (!hasValidId && !hasSpecialSituation) {
-      alert("IDV ou IDE são obrigatórios, exceto em situações especiais (brinco perdido ou IDV ilegível)")
+    if (liveReading && !liveReading.stable) {
+      alert("Aguarde a estabilização do peso antes de confirmar a pesagem.")
       return
     }
 
-    if (!manualEntry.peso) {
-      alert("Peso é obrigatório")
+    if (!finalIdv && !finalIde && !hasSpecialSituation) {
+      alert("Informe o IDV ou IDE antes de registrar a pesagem.")
       return
     }
 
-    let finalIdv = manualEntry.idv
-    const finalIde = manualEntry.ide
-    let observacoes = manualEntry.observacoes || "Registro manual"
+    if (!Number.isFinite(weight) || weight <= 0) {
+      alert("Informe um peso válido maior que zero.")
+      return
+    }
+
+    if (liveReading && liveReadingKey && liveReadingKey === lastRecordedReadingKey) {
+      alert("Esta leitura já foi registrada nesta sessão.")
+      return
+    }
+
+    let recordedIdv = finalIdv
+    let observacoes = manualEntry.observacoes || (liveReading ? "Pesagem recebida do conector local" : "Registro manual")
 
     if (specialSituations.brincosPerdidos) {
-      finalIdv = `SEM_BRINCO_${Date.now()}`
+      recordedIdv = `SEM_BRINCO_${Date.now()}`
       observacoes += " - Animal sem brinco eletrônico"
     }
 
-    if (specialSituations.idvIlegivel) {
-      if (!finalIdv) {
-        finalIdv = `IDV_ILEGIVEL_${Date.now()}`
-      }
+    if (specialSituations.idvIlegivel && !recordedIdv) {
+      recordedIdv = `IDV_ILEGIVEL_${Date.now()}`
       observacoes += " - IDV ilegível/borrado"
     }
 
     const newAnimal: SessionAnimal = {
       id: Date.now().toString(),
-      idv: finalIdv,
+      idv: recordedIdv || "Não informado",
       ide: finalIde || undefined,
-      sexo: "M",
-      peso_registrado: Number.parseFloat(manualEntry.peso),
+      sexo: "N/I",
+      peso_registrado: weight,
       hora_registro: new Date().toLocaleTimeString("pt-BR"),
       observacoes_animal: observacoes,
     }
 
     setSessionAnimals((prev) => [newAnimal, ...prev])
+    if (liveReading && liveReadingKey) setLastRecordedReadingKey(liveReadingKey)
     setManualEntry({ idv: "", ide: "", peso: "", observacoes: "" })
     setSpecialSituations({ brincosPerdidos: false, idvIlegivel: false })
   }
@@ -199,30 +177,6 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
 
   const stats = calculateStats()
 
-  const getAnimalHistory = async (idv: string, ide?: string) => {
-    try {
-      const mockHistory = {
-        lastWeight: 420,
-        lastWeighingDate: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000),
-        totalWeighings: 3,
-      }
-      return mockHistory
-    } catch (error) {
-      console.log("[v0] Error fetching animal history:", error)
-      return null
-    }
-  }
-
-  const calculateGMD = (currentWeight: number, lastWeight: number, daysDifference: number) => {
-    if (daysDifference === 0) return 0
-    return (currentWeight - lastWeight) / daysDifference
-  }
-
-  const calculateDaysSinceLastWeighing = (lastDate: Date) => {
-    const today = new Date()
-    const diffTime = Math.abs(today.getTime() - lastDate.getTime())
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-  }
 
   return (
     <div className="space-y-6">
@@ -237,27 +191,24 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
             <p className="text-muted-foreground">{session.nome_sessao}</p>
           </div>
         </div>
-
-        <div className="flex items-center gap-4">
-          <div className="text-right">
-            <p className="text-sm text-muted-foreground">Duração</p>
-            <p className="font-semibold">{getSessionDuration()}</p>
-          </div>
-          <Button onClick={finishSession} className="bg-red-600 hover:bg-red-700">
-            <CheckCircle className="h-4 w-4 mr-2" />
-            Finalizar Sessão
-          </Button>
-        </div>
       </div>
+
+      <Alert>
+        <AlertDescription>
+          Os registros desta tela permanecem apenas nesta sessão do navegador. A gravação no Supabase e a leitura real da XR5000 ainda não estão habilitadas.
+        </AlertDescription>
+      </Alert>
 
       <Card className="border-2 border-green-200 bg-green-50/50">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-green-700">
             <Scale className="h-5 w-5" />
-            Entrada de Dados do Animal
+            Captura de Pesagem
           </CardTitle>
           <CardDescription>
-            {scaleConnected ? "Dados sendo recebidos automaticamente da balança" : "Insira os dados manualmente"}
+            {scaleConnected
+              ? "Revise os identificadores e confirme cada leitura estável antes de adicioná-la à sessão."
+              : "O conector local ainda não está ativo. Você pode registrar uma pesagem manualmente."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -270,11 +221,11 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                   </Label>
                   <Input
                     id="current-idv"
-                    value={scaleConnected ? receivedData?.visualId || receivedData?.id || "" : manualEntry.idv}
-                    onChange={(e) => !scaleConnected && setManualEntry((prev) => ({ ...prev, idv: e.target.value }))}
+                    value={manualEntry.idv || (scaleConnected ? receivedData?.visualId || "" : "")}
+                    onChange={(e) => setManualEntry((prev) => ({ ...prev, idv: e.target.value }))}
                     placeholder="123"
                     className="text-lg font-semibold"
-                    disabled={scaleConnected || specialSituations.idvIlegivel}
+                    disabled={specialSituations.idvIlegivel}
                   />
                 </div>
                 <div>
@@ -283,11 +234,11 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                   </Label>
                   <Input
                     id="current-ide"
-                    value={scaleConnected ? receivedData?.electronicId || "" : manualEntry.ide}
-                    onChange={(e) => !scaleConnected && setManualEntry((prev) => ({ ...prev, ide: e.target.value }))}
+                    value={manualEntry.ide || (scaleConnected ? receivedData?.electronicId || "" : "")}
+                    onChange={(e) => setManualEntry((prev) => ({ ...prev, ide: e.target.value }))}
                     placeholder="BR001234567890"
                     className="text-lg"
-                    disabled={scaleConnected || specialSituations.brincosPerdidos}
+                    disabled={specialSituations.brincosPerdidos}
                   />
                 </div>
               </div>
@@ -343,7 +294,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                 <Input
                   id="current-weight"
                   type="number"
-                  value={scaleConnected ? receivedData?.weight || liveWeight || "" : manualEntry.peso}
+                  value={scaleConnected ? receivedData?.weight ?? liveWeight ?? "" : manualEntry.peso}
                   onChange={(e) => !scaleConnected && setManualEntry((prev) => ({ ...prev, peso: e.target.value }))}
                   placeholder="450"
                   className="text-2xl font-bold text-green-600"
@@ -365,101 +316,48 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                 </div>
               )}
 
-              {!scaleConnected && (
-                <Button onClick={addAnimalManually} className="w-full bg-green-600 hover:bg-green-700">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Registrar Animal
-                </Button>
-              )}
+              <Button
+                onClick={addAnimalManually}
+                className="w-full bg-green-600 hover:bg-green-700"
+                disabled={scaleConnected && (!receivedData?.stable || liveReadingKey === lastRecordedReadingKey)}
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                {scaleConnected ? (liveReadingKey === lastRecordedReadingKey ? "Leitura já registrada" : "Confirmar pesagem ao vivo") : "Registrar pesagem manual"}
+              </Button>
             </div>
 
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <Card className="bg-blue-50 border-blue-200">
-                  <CardContent className="pt-4">
-                    <div className="flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-blue-600" />
-                      <div>
-                        <p className="text-sm text-blue-600 font-medium">GMD (Ganho Médio Diário)</p>
-                        <p className="text-xl font-bold text-blue-700">
-                          {receivedData?.weight || manualEntry.peso
-                            ? `+${calculateGMD(Number(receivedData?.weight || manualEntry.peso || 0), 420, 45).toFixed(
-                                2,
-                              )} kg/dia`
-                            : "Aguardando peso"}
-                        </p>
-                        <p className="text-xs text-blue-500">vs. última pesagem</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="bg-orange-50 border-orange-200">
-                  <CardContent className="pt-4">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-orange-600" />
-                      <div>
-                        <p className="text-sm text-orange-600 font-medium">Dias desde última pesagem</p>
-                        <p className="text-xl font-bold text-orange-700">45 dias</p>
-                        <p className="text-xs text-orange-500">Última: 420 kg</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <Card className="bg-gray-50 border-gray-200">
-                <CardContent className="pt-4">
-                  <div className="space-y-2">
-                    <p className="text-sm font-medium text-gray-700">Histórico de Pesagens</p>
-                    <div className="space-y-1 text-sm text-gray-600">
-                      <div className="flex justify-between">
-                        <span>Peso Anterior:</span>
-                        <span className="font-medium">420 kg</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Data Anterior:</span>
-                        <span className="font-medium">
-                          {new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toLocaleDateString("pt-BR")}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Total de Pesagens:</span>
-                        <span className="font-medium">3</span>
-                      </div>
-                    </div>
-                  </div>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Histórico e GMD</CardTitle>
+                  <CardDescription>
+                    O histórico real do animal será exibido quando a consulta ao cadastro estiver conectada.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground">Sem histórico carregado para esta sessão.</p>
                 </CardContent>
               </Card>
 
-              <div className="flex items-center gap-2 p-3 bg-green-100 rounded-lg">
+              <div className="flex items-center gap-2 rounded-lg border p-3">
                 <div className="flex-1">
-                  <p className="text-sm font-medium text-green-800">Status da Balança</p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Badge variant={scaleConnected ? "default" : "secondary"} className="text-xs">
-                      {scaleConnected ? "Conectada COM6" : "Desconectada"}
+                  <p className="text-sm font-medium">Status do conector local</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <Badge variant={scaleConnected ? "default" : "secondary"}>
+                      {scaleConnected ? "Recebendo leituras" : "Aguardando conector"}
                     </Badge>
-                    {scaleConnected && (
-                      <span className="text-xs text-green-600">
-                        Última leitura: {lastReadingTime || "Aguardando..."}
-                      </span>
-                    )}
+                    <span className="text-xs text-muted-foreground">{connectionStatus}</span>
                   </div>
                   {scaleConnected && receivedData && (
-                    <div className="mt-2 text-xs text-green-700">
-                      <p>
-                        IDV: {receivedData.visualId || receivedData.id} | IDE: {receivedData.electronicId || "N/A"}
-                      </p>
-                      <p>
-                        Peso: {receivedData.weight}kg | Status: {receivedData.stable ? "Estável" : "Instável"}
-                      </p>
-                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Última leitura: {lastReadingTime || "—"} · {receivedData.stable ? "Estável" : "Instável"}
+                    </p>
                   )}
                 </div>
                 {!scaleConnected && (
                   <Button size="sm" variant="outline" onClick={connectToScale}>
                     <Zap className="h-4 w-4 mr-1" />
-                    Conectar
+                    Verificar
                   </Button>
                 )}
               </div>
@@ -569,7 +467,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                     <TableCell>{animal.ide || "-"}</TableCell>
                     <TableCell>
                       <Badge variant={animal.sexo === "M" ? "default" : "secondary"}>
-                        {animal.sexo === "M" ? "Macho" : "Fêmea"}
+                        {animal.sexo === "M" ? "Macho" : animal.sexo === "F" ? "Fêmea" : "Sexo não informado"}
                       </Badge>
                     </TableCell>
                     <TableCell className="font-semibold">{animal.peso_registrado}</TableCell>

@@ -14,10 +14,20 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState, useEffect } from "react"
 
-export default function LoginPage() {
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams?: { reason?: string }
+}) {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    searchParams?.reason === "access"
+      ? "Sua conta não possui acesso ativo. Contate um administrador."
+      : searchParams?.reason === "access-check"
+        ? "Não foi possível verificar o acesso à sua conta. Tente novamente mais tarde."
+        : null,
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<"checking" | "healthy" | "unhealthy">("checking")
   const [connectionError, setConnectionError] = useState<string | null>(null)
@@ -53,13 +63,6 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    // Check for admin credentials
-    if (email.toLowerCase() === "admin@admin.com" && password === "Leo258258") {
-      sessionStorage.setItem("admin_authenticated", "true")
-      router.push("/admin-panel-x7k9m")
-      return
-    }
-
     if (connectionStatus === "unhealthy" && isDemoMode) {
       handleDemoLogin()
       return
@@ -77,12 +80,9 @@ export default function LoginPage() {
     setError(null)
 
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
         email,
         password,
-        options: {
-          emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL || `${window.location.origin}/dashboard`,
-        },
       })
 
       if (authError) {
@@ -90,8 +90,13 @@ export default function LoginPage() {
         throw authError
       }
 
-      console.log("[v0] Login successful, redirecting to dashboard")
-      router.push("/dashboard")
+      console.log("[v0] Login successful, redirecting to the appropriate area")
+      const appMetadata = authData.user?.app_metadata
+      if (appMetadata?.is_admin === true || appMetadata?.role === "admin") {
+        router.push("/admin-panel-x7k9m")
+      } else {
+        router.push("/dashboard")
+      }
     } catch (error: unknown) {
       console.error("[v0] Login exception:", error)
 

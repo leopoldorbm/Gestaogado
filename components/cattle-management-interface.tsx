@@ -54,7 +54,7 @@ interface OcupacaoPasto {
 
 export function CattleManagementInterface() {
   const { toast } = useToast()
-  const { selectedFarm, fazendas } = useFarm()
+  const { selectedFarmIds, selectedFarm, fazendas } = useFarm()
   const [cattle, setCattle] = useState<CattleData[]>([])
   const [lotes, setLotes] = useState<Lote[]>([])
   const [pastos, setPastos] = useState<Pasto[]>([])
@@ -73,7 +73,7 @@ export function CattleManagementInterface() {
 
   useEffect(() => {
     loadData()
-  }, [selectedFarm])
+  }, [selectedFarmIds])
 
   const loadData = async () => {
     setLoading(true)
@@ -93,23 +93,23 @@ export function CattleManagementInterface() {
         `)
         .order("marca_fogo")
 
-      if (selectedFarm) {
-        cattleQuery = cattleQuery.eq("fazenda_id", selectedFarm)
+      if (selectedFarmIds) {
+        cattleQuery = cattleQuery.in("fazenda_id", selectedFarmIds)
       }
 
       const { data: cattleData, error: cattleError } = await cattleQuery
 
       // Load lotes
       let lotesQuery = supabase.from("lotes").select("id, nome, fazenda_id")
-      if (selectedFarm) {
-        lotesQuery = lotesQuery.eq("fazenda_id", selectedFarm)
+      if (selectedFarmIds) {
+        lotesQuery = lotesQuery.in("fazenda_id", selectedFarmIds)
       }
       const { data: lotesData } = await lotesQuery
 
       // Load pastos
       let pastosQuery = supabase.from("pastos").select("id, nome, fazenda_id")
-      if (selectedFarm) {
-        pastosQuery = pastosQuery.eq("fazenda_id", selectedFarm)
+      if (selectedFarmIds) {
+        pastosQuery = pastosQuery.in("fazenda_id", selectedFarmIds)
       }
       const { data: pastosData } = await pastosQuery
 
