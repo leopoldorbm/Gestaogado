@@ -142,11 +142,8 @@ export function CattleYardInterface() {
 
     if (!success) {
       alert(
-        "Balanca nao encontrada.\n\n" +
-        "Para conectar a balanca XR5000:\n" +
-        "1. Va para o menu 'Comunicacao'\n" +
-        "2. Conecte via Bluetooth ou porta serial\n" +
-        "3. Volte ao Curral - a conexao sera compartilhada automaticamente"
+        "O app publicado não consegue acessar diretamente a rede local da XR5000.\n\n" +
+        "O conector local seguro ainda não está configurado neste projeto. Nenhuma leitura foi recebida ou gravada."
       )
     }
   }
