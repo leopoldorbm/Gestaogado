@@ -4,6 +4,7 @@ import { GeistSans } from "geist/font/sans"
 import { GeistMono } from "geist/font/mono"
 import { ScaleConnectionProvider } from "@/contexts/scale-connection-context"
 import { FarmProvider } from "@/contexts/farm-context"
+import { Arc968ButtonProvider } from "@/contexts/arc968-button-context"
 import { ThemeProvider } from "next-themes"
 import { AppHeader } from "@/components/app-header"
 import "./globals.css"
@@ -31,8 +32,10 @@ export default function RootLayout({
         <ScaleConnectionProvider>
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
             <FarmProvider>
-              <AppHeader />
-              <main className="min-h-screen">{children}</main>
+              <Arc968ButtonProvider>
+                <AppHeader />
+                <main className="min-h-screen">{children}</main>
+              </Arc968ButtonProvider>
             </FarmProvider>
           </ThemeProvider>
         </ScaleConnectionProvider>

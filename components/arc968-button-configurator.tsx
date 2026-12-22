@@ -1,0 +1,198 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { AlertTriangle, ArrowLeft, Gamepad2, Save, Usb } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ARC968_ACTIONS, ARC968_CONTROLS, useArc968Buttons } from "@/contexts/arc968-button-context"
+
+export function Arc968ButtonConfigurator() {
+  const { profiles, activeProfile, activeProfileId, selectProfile, createProfile, updateProfile } = useArc968Buttons()
+  const [newProfileName, setNewProfileName] = useState("")
+  const [gamepadName, setGamepadName] = useState("")
+  const [gamepadConnected, setGamepadConnected] = useState(false)
+  const [isListening, setIsListening] = useState(false)
+  const [lastPressedControl, setLastPressedControl] = useState<string | null>(null)
+
+  useEffect(() => {
+    let previousPressed = new Set<string>()
+    const inspectGamepad = () => {
+      const gamepad = Array.from(navigator.getGamepads?.() ?? []).find((item) => item?.connected)
+      setGamepadConnected(Boolean(gamepad))
+      setGamepadName(gamepad?.id ?? "")
+
+      if (!isListening || !gamepad) {
+        previousPressed = new Set()
+        return
+      }
+
+      const pressedNow = new Set<string>()
+      for (const control of ARC968_CONTROLS) {
+        if (gamepad.buttons[control.gamepadIndex]?.pressed) {
+          pressedNow.add(control.id)
+          if (!previousPressed.has(control.id)) setLastPressedControl(control.id)
+        }
+      }
+      previousPressed = pressedNow
+    }
+
+    inspectGamepad()
+    const intervalId = window.setInterval(inspectGamepad, 120)
+    window.addEventListener("gamepadconnected", inspectGamepad)
+    window.addEventListener("gamepaddisconnected", inspectGamepad)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener("gamepadconnected", inspectGamepad)
+      window.removeEventListener("gamepaddisconnected", inspectGamepad)
+    }
+  }, [isListening])
+
+  const handleCreateProfile = () => {
+    const name = newProfileName.trim()
+    if (!name) return
+    createProfile(name)
+    setNewProfileName("")
+  }
+
+  const updateMapping = (controlId: string, action: string) => {
+    const mappings = { ...activeProfile.mappings }
+    if (action === "none") delete mappings[controlId]
+    else mappings[controlId] = action as (typeof ARC968_ACTIONS)[number]["value"]
+    updateProfile(activeProfile.id, { mappings })
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:px-6">
+      <div className="flex flex-wrap items-center gap-4">
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/configuracoes/hardware">
+            <ArrowLeft data-icon="inline-start" />
+            Hardware
+          </Link>
+        </Button>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-balance">Botoeiras ARC-968</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">Associe cada entrada física a uma classificação usada no curral.</p>
+        </div>
+      </div>
+
+      <Alert>
+        <AlertTriangle />
+        <AlertDescription>
+          Os perfis abaixo ficam temporariamente na memória desta aba. O Supabase está conectado, mas a permissão do MCP para confirmar o esquema e gravar os perfis não está ativa neste chat; por isso, salvar está indisponível.
+        </AlertDescription>
+      </Alert>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
+        <Card>
+          <CardHeader>
+            <CardTitle>Mapeamento das entradas</CardTitle>
+            <CardDescription>Perfil ativo: {activeProfile.name}. A ARC-968 deve aparecer para o navegador como controle USB/gamepad.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4">
+              <div className="flex items-center gap-3">
+                <Gamepad2 className="size-5 text-primary" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-medium">{gamepadConnected ? gamepadName : "Nenhum controle detectado"}</p>
+                  <p className="text-sm text-muted-foreground">{gamepadConnected ? "Controle USB disponível neste navegador" : "Conecte a placa e pressione um botão"}</p>
+                </div>
+              </div>
+              <Badge variant={gamepadConnected ? "default" : "secondary"}>{gamepadConnected ? "Conectado" : "Aguardando"}</Badge>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="arc968-profile">Perfil de classificação</Label>
+                <Select value={activeProfileId} onValueChange={selectProfile}>
+                  <SelectTrigger id="arc968-profile" className="w-full" aria-label="Selecionar perfil">
+                    <SelectValue placeholder="Selecione um perfil" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {profiles.map((profile) => <SelectItem key={profile.id} value={profile.id}>{profile.name}</SelectItem>)}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="arc968-new-profile">Criar perfil</Label>
+                <div className="flex gap-2">
+                  <Input id="arc968-new-profile" value={newProfileName} maxLength={80} onChange={(event) => setNewProfileName(event.target.value)} placeholder="Ex.: Veterinário" />
+                  <Button type="button" variant="outline" onClick={handleCreateProfile} disabled={!newProfileName.trim()} aria-label="Criar perfil">
+                    <Usb data-icon="inline-start" />
+                    Criar
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-medium">Entradas da placa</h2>
+                <p className="text-sm leading-relaxed text-muted-foreground">Use “Testar entradas” e pressione os controles para conferir a identificação do navegador.</p>
+              </div>
+              <Button type="button" variant={isListening ? "secondary" : "outline"} onClick={() => setIsListening((current) => !current)} disabled={!gamepadConnected}>
+                <Gamepad2 data-icon="inline-start" />
+                {isListening ? "Parar teste" : "Testar entradas"}
+              </Button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {ARC968_CONTROLS.map((control) => {
+                const action = activeProfile.mappings[control.id] || "none"
+                const isPressed = lastPressedControl === control.id && isListening
+                return (
+                  <div key={control.id} className={`grid min-w-0 grid-cols-1 items-center gap-3 rounded-md border p-3 sm:grid-cols-[minmax(8rem,1fr)_minmax(12rem,1.5fr)] ${isPressed ? "border-primary bg-primary/5" : "bg-background"}`}>
+                    <div>
+                      <p className="text-sm font-medium">{control.label}</p>
+                      <p className="text-xs text-muted-foreground">{control.group} · entrada {control.gamepadIndex + 1}</p>
+                    </div>
+                    <Select value={action} onValueChange={(value) => updateMapping(control.id, value)}>
+                      <SelectTrigger className="w-full" aria-label={`Função para ${control.label}`}>
+                        <SelectValue placeholder="Sem função" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="none">Sem função</SelectItem>
+                          {ARC968_ACTIONS.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )
+              })}
+            </div>
+
+            <Button type="button" disabled title="A gravação será liberada após reativar a permissão do MCP Supabase">
+              <Save data-icon="inline-start" />
+              Salvar perfil no Supabase
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="h-fit">
+          <CardHeader>
+            <CardTitle>Classificações disponíveis</CardTitle>
+            <CardDescription>As funções atribuídas aparecem na sessão depois da identificação do animal.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {ARC968_ACTIONS.map((item) => (
+              <div key={item.value} className="flex items-center justify-between rounded-md border px-3 py-2">
+                <span className="text-sm font-medium">{item.label}</span>
+                <Badge variant="outline">{Object.values(activeProfile.mappings).filter((value) => value === item.value).length} entradas</Badge>
+              </div>
+            ))}
+            <p className="text-xs leading-relaxed text-muted-foreground">O navegador expõe as entradas de gamepad em índices padronizados. Confirme o número real de botões e o mapeamento do direcional na placa antes de usar em manejo.</p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
