@@ -6,7 +6,6 @@ const ACCESS_STATUSES = ["ativo", "suspenso", "cancelado", "pendente"] as const
 const ACCESS_TYPES = ["ilimitado", "por_prazo", "por_dias"] as const
 const EDITABLE_PROFILE_FIELDS = new Set([
   "nome",
-  "email",
   "status_acesso",
   "tipo_acesso",
   "data_expiracao_acesso",
@@ -39,10 +38,6 @@ function validateProfileUpdate(value: unknown) {
   if ("nome" in fields) {
     if (fields.nome !== null && (typeof fields.nome !== "string" || fields.nome.length > 160)) return null
     updateData.nome = fields.nome as string | null
-  }
-  if ("email" in fields) {
-    if (typeof fields.email !== "string" || fields.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) return null
-    updateData.email = fields.email
   }
   if ("status_acesso" in fields) {
     if (typeof fields.status_acesso !== "string" || !ACCESS_STATUSES.includes(fields.status_acesso as (typeof ACCESS_STATUSES)[number])) return null

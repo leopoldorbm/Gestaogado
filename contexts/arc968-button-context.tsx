@@ -210,7 +210,9 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
   const saveActiveProfile = useCallback(async () => {
     if (!userId) throw new Error("Faça login para salvar os perfis ARC-968.")
     const { data: authData, error: authError } = await supabase.auth.getUser()
-    if (authError || !authData.user) throw new Error("Faça login para salvar os perfis ARC-968.")
+    if (authError || !authData.user || authData.user.id !== userId) {
+      throw new Error("Sua sessão expirou. Entre novamente para salvar os perfis ARC-968.")
+    }
 
     const profile = profiles.find((item) => item.id === activeProfileId)
     if (!profile) throw new Error("Selecione um perfil válido.")
@@ -236,6 +238,7 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
           .from("arc968_button_profiles")
           .update(profileData)
           .eq("id", profile.id)
+          .eq("user_id", authData.user.id)
           .select("id")
           .single()
       : await supabase.from("arc968_button_profiles").insert(profileData).select("id").single()

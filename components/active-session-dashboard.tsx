@@ -230,8 +230,37 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
     setSpecialSituations({ brincosPerdidos: false, idvIlegivel: false })
   }
 
-  const removeAnimal = (animalId: string) => {
-    setSessionAnimals((prev) => prev.filter((animal) => animal.id !== animalId))
+  const removeAnimal = async (animalId: string) => {
+    const animal = sessionAnimals.find((item) => item.id === animalId)
+    if (!animal) return
+
+    if (animal.classificacao) {
+      try {
+        const supabase = createClient()
+        const { data: authData, error: authError } = await supabase.auth.getUser()
+        if (authError || !authData.user) {
+          alert("Entre na sua conta para remover a classificação salva.")
+          return
+        }
+
+        const { error } = await supabase
+          .from("arc968_session_classifications")
+          .delete()
+          .eq("user_id", authData.user.id)
+          .eq("session_id", session.id)
+          .eq("record_id", animalId)
+
+        if (error) {
+          alert("Não foi possível remover a classificação salva. Tente novamente.")
+          return
+        }
+      } catch {
+        alert("Não foi possível remover a classificação salva. Tente novamente.")
+        return
+      }
+    }
+
+    setSessionAnimals((prev) => prev.filter((item) => item.id !== animalId))
   }
 
   const finishSession = () => {

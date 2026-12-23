@@ -48,26 +48,24 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
   const isAdminPage = pathname.startsWith("/admin-panel-x7k9m")
-  const isAdminApiPath = pathname.startsWith("/api/admin/")
-  const isPublicPath =
-    pathname === "/" ||
-    pathname.startsWith("/auth") ||
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/comunicacao") ||
-    pathname.startsWith("/dashboard") ||
-    pathname.startsWith("/gado") ||
-    pathname.startsWith("/relatorios") ||
-    pathname.startsWith("/alertas") ||
-    pathname.startsWith("/curral") ||
-    pathname.startsWith("/consulta-balanca") ||
-    pathname.startsWith("/mapeamento") ||
-    pathname.startsWith("/configuracoes") ||
-    pathname.startsWith("/importar") ||
-    pathname.startsWith("/exportar") ||
-    pathname.startsWith("/propriedades")
+  const isApplicationPath =
+    isAdminPage ||
+    [
+      "/comunicacao",
+      "/dashboard",
+      "/gado",
+      "/relatorios",
+      "/alertas",
+      "/curral",
+      "/consulta-balanca",
+      "/mapeamento",
+      "/configuracoes",
+      "/importar",
+      "/exportar",
+      "/propriedades",
+    ].some((path) => pathname.startsWith(path))
 
-  if (!isPublicPath && !user && !isAdminApiPath) {
-    // no user, potentially respond by redirecting the user to the login page
+  if (isApplicationPath && !user) {
     const url = request.nextUrl.clone()
     url.pathname = "/auth/login"
     return NextResponse.redirect(url)
@@ -82,6 +80,21 @@ export async function updateSession(request: NextRequest) {
   const isAccessMessage =
     request.nextUrl.pathname === "/auth/login" &&
     ["access", "access-check"].includes(request.nextUrl.searchParams.get("reason") ?? "")
+
+  if (user && isApplicationPath) {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("status_acesso")
+      .eq("id", user.id)
+      .maybeSingle()
+
+    if (profileError || profile?.status_acesso !== "ativo") {
+      const url = request.nextUrl.clone()
+      url.pathname = "/auth/login"
+      url.searchParams.set("reason", profileError ? "access-check" : "access")
+      return NextResponse.redirect(url)
+    }
+  }
 
   if (
     user &&

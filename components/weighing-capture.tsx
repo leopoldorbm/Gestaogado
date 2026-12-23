@@ -15,6 +15,8 @@ interface WeightReading {
   raw?: string
 }
 
+const MAX_CAPTURED_READINGS = 100
+
 interface WeighingCaptureProps {
   isConnected: boolean
   currentWeight?: number | null
@@ -32,7 +34,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
 
   // Create a reading object from current props
   useEffect(() => {
-    if (currentWeight) {
+    if (currentWeight !== null && currentWeight !== undefined) {
       setCurrentReading({
         weight: currentWeight,
         unit: "kg",
@@ -66,7 +68,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
       }
     }
 
-    setCapturedReadings((prev) => [...prev, reading])
+    setCapturedReadings((prev) => [...prev.slice(-(MAX_CAPTURED_READINGS - 1)), reading])
     
     // Call the callback with the correct format
     if (reading.weight && onWeightCaptured) {
@@ -79,7 +81,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
   }, [capturedReadings, onWeightCaptured])
 
   useEffect(() => {
-    if (!isConnected || !isCapturing || !currentWeight) return
+    if (!isConnected || !isCapturing || currentWeight === null || currentWeight === undefined) return
 
     // Avoid capturing the same weight twice
     if (currentWeight === lastCapturedWeight) return
@@ -138,7 +140,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
             {/* Current Weight */}
             <div className="text-center">
               <div className="text-4xl font-bold text-primary">
-                {currentReading?.weight ? `${currentReading.weight.toFixed(1)} ${currentReading.unit}` : "---.-- kg"}
+                {typeof currentReading?.weight === "number" ? `${currentReading.weight.toFixed(1)} ${currentReading.unit}` : "---.-- kg"}
               </div>
               {currentReading?.stable && (
                 <Badge variant="outline" className="mt-2">
@@ -193,7 +195,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Zap className="h-5 w-5" />
-              Pesagens Capturadas ({capturedReadings.length})
+              Pesagens Recentes ({capturedReadings.length})
             </CardTitle>
           </CardHeader>
           <CardContent>

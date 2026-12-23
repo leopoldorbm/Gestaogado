@@ -163,7 +163,6 @@ export default function AdminPanelPage() {
     try {
       const updateData: Record<string, unknown> = {
         nome: editForm.nome || null,
-        email: editForm.email,
         status_acesso: editForm.status_acesso,
         tipo_acesso: editForm.tipo_acesso,
       }
@@ -528,12 +527,11 @@ export default function AdminPanelPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Email</Label>
-              <Input
-                value={editForm.email}
-                onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                placeholder="Email"
-              />
+              <Label htmlFor="admin-user-email">Email da conta</Label>
+              <Input id="admin-user-email" value={editForm.email} readOnly aria-describedby="admin-user-email-help" />
+              <p id="admin-user-email-help" className="text-sm text-muted-foreground">
+                O email de login é gerenciado pelo Supabase Auth e não pode ser alterado por este formulário.
+              </p>
             </div>
 
             <div className="space-y-2">
