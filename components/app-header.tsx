@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Separator as FarmMenuSeparator } from "@/components/ui/separator"
 import { Settings, LogOut, User, Building2, Home, ArrowLeft, MapPin, Plus, ChevronDown, Pencil, Check, Gamepad2 } from "lucide-react"
@@ -32,16 +32,7 @@ export function AppHeader() {
     supabase = null
   }
 
-  useEffect(() => {
-    if (supabase) {
-      loadUserAndFarms()
-    } else {
-      console.warn("[v0] Supabase client not available - using offline mode")
-      setIsLoading(false)
-    }
-  }, [])
-
-  const loadUserAndFarms = async () => {
+  const loadUserAndFarms = useCallback(async () => {
     if (!supabase) return
 
     setIsLoading(true)
@@ -75,7 +66,16 @@ export function AppHeader() {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [setFazendas, setIsLoading, setSelectedFarms, supabase])
+
+  useEffect(() => {
+    if (supabase) {
+      void loadUserAndFarms()
+    } else {
+      console.warn("[v0] Supabase client not available - using offline mode")
+      setIsLoading(false)
+    }
+  }, [loadUserAndFarms, setIsLoading, supabase])
 
   const handleFarmToggle = (farmId: string, checked: boolean) => {
     if (selectedFarmIds === null) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -92,53 +92,6 @@ export function CommunicationInterface() {
     }
   }, [config])
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const savedConnection = localStorage.getItem("scale-connection-state")
-      if (savedConnection) {
-        try {
-          const state = JSON.parse(savedConnection)
-          if (state.connected && config.mode === "simulation") {
-            console.log("[v0] Scale connection restored from localStorage")
-            setConnectionStatus("connected")
-            startSimulationMode()
-          }
-        } catch (error) {
-          console.log("[v0] Error restoring connection state:", error)
-        }
-      }
-    }
-  }, [])
-
-  const startSimulationMode = () => {
-    console.log("[v0] Starting simulation mode...")
-
-    if (pollingRef.current) clearInterval(pollingRef.current)
-
-    // Simulate weight readings with SCP protocol responses
-    pollingRef.current = setInterval(() => {
-      // Generate realistic weight readings
-      const baseWeight = 450 + Math.random() * 200 // 450-650 kg range
-      const isStable = Math.random() > 0.3 // 70% chance of stable reading
-      const weight = isStable
-        ? Math.round(baseWeight * 10) / 10
-        : // Stable: round to 0.1 kg
-          Math.round(baseWeight * 100) / 100 // Unstable: more decimal places
-
-      // Simulate SCP response format: [123.5] or [U123.5]
-      const scpResponse = isStable ? `[${weight}]` : `[U${weight}]`
-      console.log("[v0] Simulated SCP response:", scpResponse)
-
-      // Parse the simulated response
-      parseSCPResponse(scpResponse)
-
-      // Occasionally simulate animal ID
-      if (Math.random() > 0.8) {
-        const animalId = `BR${Math.floor(Math.random() * 900000 + 100000)}`
-        console.log("[v0] Simulated animal ID:", animalId)
-      }
-    }, 2000) // Poll every 2 seconds like real scale
-  }
 
   const checkBluetoothSupport = (): boolean => {
     if (!navigator.bluetooth) {
@@ -465,7 +418,7 @@ export function CommunicationInterface() {
     parseSCPResponse(receivedData)
   }
 
-  const parseSCPResponse = (data: string) => {
+  const parseSCPResponse = useCallback((data: string) => {
     try {
       console.log("[v0] Parsing SCP response:", data)
 
@@ -508,7 +461,55 @@ export function CommunicationInterface() {
     } catch (error) {
       console.error("[v0] Error parsing SCP response:", error)
     }
-  }
+  }, [])
+
+  const startSimulationMode = useCallback(() => {
+    console.log("[v0] Starting simulation mode...")
+
+    if (pollingRef.current) clearInterval(pollingRef.current)
+
+    // Simulate weight readings with SCP protocol responses
+    pollingRef.current = setInterval(() => {
+      // Generate realistic weight readings
+      const baseWeight = 450 + Math.random() * 200 // 450-650 kg range
+      const isStable = Math.random() > 0.3 // 70% chance of stable reading
+      const weight = isStable
+        ? Math.round(baseWeight * 10) / 10
+        : // Stable: round to 0.1 kg
+          Math.round(baseWeight * 100) / 100 // Unstable: more decimal places
+
+      // Simulate SCP response format: [123.5] or [U123.5]
+      const scpResponse = isStable ? `[${weight}]` : `[U${weight}]`
+      console.log("[v0] Simulated SCP response:", scpResponse)
+
+      // Parse the simulated response
+      parseSCPResponse(scpResponse)
+
+      // Occasionally simulate animal ID
+      if (Math.random() > 0.8) {
+        const animalId = `BR${Math.floor(Math.random() * 900000 + 100000)}`
+        console.log("[v0] Simulated animal ID:", animalId)
+      }
+    }, 2000) // Poll every 2 seconds like real scale
+  }, [parseSCPResponse])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const savedConnection = localStorage.getItem("scale-connection-state")
+    if (!savedConnection) return
+
+    try {
+      const state = JSON.parse(savedConnection)
+      if (state.connected && config.mode === "simulation") {
+        console.log("[v0] Scale connection restored from localStorage")
+        setConnectionStatus("connected")
+        startSimulationMode()
+      }
+    } catch (error) {
+      console.log("[v0] Error restoring connection state:", error)
+    }
+  }, [config.mode, startSimulationMode])
 
   const startBluetoothPolling = (characteristic: BluetoothRemoteGATTCharacteristic) => {
     if (pollingRef.current) clearInterval(pollingRef.current)

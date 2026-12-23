@@ -215,6 +215,46 @@ async function geocodePlace(query: string): Promise<MapCoordinates | null> {
   return { latitude, longitude }
 }
 
+function loadLeafletLibraries(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.L) {
+      resolve()
+      return
+    }
+
+    const cssLink = document.createElement("link")
+    cssLink.rel = "stylesheet"
+    cssLink.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    document.head.appendChild(cssLink)
+
+    const drawCssLink = document.createElement("link")
+    drawCssLink.rel = "stylesheet"
+    drawCssLink.href = "https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
+    document.head.appendChild(drawCssLink)
+
+    const leafletScript = document.createElement("script")
+    leafletScript.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    leafletScript.async = true
+    leafletScript.onload = () => {
+      const drawScript = document.createElement("script")
+      drawScript.src = "https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"
+      drawScript.async = true
+      drawScript.onload = () => {
+        const geometryScript = document.createElement("script")
+        geometryScript.src = "https://unpkg.com/leaflet-geometryutil@0.10.1/src/leaflet.geometryutil.js"
+        geometryScript.async = true
+        geometryScript.onload = () => resolve()
+        geometryScript.onerror = () => reject(new Error("Failed to load GeometryUtil"))
+        document.head.appendChild(geometryScript)
+      }
+      drawScript.onerror = () => reject(new Error("Failed to load Leaflet Draw"))
+      document.head.appendChild(drawScript)
+    }
+    leafletScript.onerror = () => reject(new Error("Failed to load Leaflet"))
+    document.head.appendChild(leafletScript)
+  })
+}
+
 export default function PastureMapInterface() {
   const { selectedFarmIds, selectedFarm, fazendas } = useFarm()
   const [pastures, setPastures] = useState<Pasture[]>([])
@@ -272,6 +312,7 @@ export default function PastureMapInterface() {
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const searchMarkerRef = useRef<any>(null)
   const manualMapSearchRef = useRef(false)
+  const mapInitializationInProgressRef = useRef(false)
   const supabase = createClient()
 
   const selectedFarmData = fazendas.find((fazenda) => fazenda.id === selectedFarm)
@@ -285,6 +326,9 @@ export default function PastureMapInterface() {
           longitude: Number(selectedFarmData.longitude),
         }
       : null
+  const selectedFarmLatitude = selectedFarmCoordinates?.latitude
+  const selectedFarmLongitude = selectedFarmCoordinates?.longitude
+  const pastureCount = pastures.length
   const farmGeocodeQuery = selectedFarmData && !selectedFarmCoordinates
     ? [
         selectedFarmData.cidade,
@@ -298,6 +342,8 @@ export default function PastureMapInterface() {
     (key: string) => geocodePlace(key.slice("farm-geocode:".length)),
     { dedupingInterval: 86_400_000, revalidateOnFocus: false, shouldRetryOnError: false },
   )
+  const geocodedFarmLatitude = geocodedFarmLocation?.latitude
+  const geocodedFarmLongitude = geocodedFarmLocation?.longitude
 
   const centerMapAt = useCallback((latitude: number, longitude: number, zoom: number, label: string) => {
     const map = mapRef.current
@@ -344,31 +390,18 @@ export default function PastureMapInterface() {
   }
 
   useEffect(() => {
-    loadData()
-  }, [selectedFarmIds])
-
-  useEffect(() => {
-    initializeLeafletMap()
-  }, [])
-
-  useEffect(() => {
     manualMapSearchRef.current = false
   }, [selectedFarmIds])
 
   useEffect(() => {
     if (!mapInitialized || !selectedFarm || manualMapSearchRef.current) return
 
-    if (selectedFarmCoordinates) {
+    if (selectedFarmLatitude !== undefined && selectedFarmLongitude !== undefined) {
+      centerMapAt(selectedFarmLatitude, selectedFarmLongitude, 16, selectedFarmName)
+    } else if (geocodedFarmLatitude !== undefined && geocodedFarmLongitude !== undefined) {
       centerMapAt(
-        selectedFarmCoordinates.latitude,
-        selectedFarmCoordinates.longitude,
-        16,
-        selectedFarmName,
-      )
-    } else if (geocodedFarmLocation) {
-      centerMapAt(
-        geocodedFarmLocation.latitude,
-        geocodedFarmLocation.longitude,
+        geocodedFarmLatitude,
+        geocodedFarmLongitude,
         12,
         [selectedFarmData?.cidade, selectedFarmData?.estado].filter(Boolean).join(", ") || selectedFarmName,
       )
@@ -377,16 +410,16 @@ export default function PastureMapInterface() {
     mapInitialized,
     selectedFarm,
     centerMapAt,
-    selectedFarmCoordinates?.latitude,
-    selectedFarmCoordinates?.longitude,
-    geocodedFarmLocation?.latitude,
-    geocodedFarmLocation?.longitude,
+    selectedFarmLatitude,
+    selectedFarmLongitude,
+    geocodedFarmLatitude,
+    geocodedFarmLongitude,
     selectedFarmData?.cidade,
     selectedFarmData?.estado,
     selectedFarmName,
   ])
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) {
@@ -481,9 +514,22 @@ export default function PastureMapInterface() {
     } catch (error) {
       console.error("Erro ao carregar dados:", error)
     }
-  }
+  }, [selectedFarmIds, supabase])
 
-  const initializeLeafletMap = async () => {
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const initializeLeafletMap = useCallback(async () => {
+    if (mapRef.current) {
+      if (selectedFarmLatitude !== undefined && selectedFarmLongitude !== undefined) {
+        centerMapAt(selectedFarmLatitude, selectedFarmLongitude, 16, selectedFarmName)
+      }
+      return
+    }
+    if (mapInitializationInProgressRef.current) return
+
+    mapInitializationInProgressRef.current = true
     try {
       await loadLeafletLibraries()
 
@@ -492,12 +538,14 @@ export default function PastureMapInterface() {
       }
 
       const lastPastureLocation = localStorage.getItem("lastPastureLocation")
-      let initialCenter = selectedFarmCoordinates
-        ? [selectedFarmCoordinates.latitude, selectedFarmCoordinates.longitude]
+      const hasSelectedFarmCoordinates =
+        selectedFarmLatitude !== undefined && selectedFarmLongitude !== undefined
+      let initialCenter = hasSelectedFarmCoordinates
+        ? [selectedFarmLatitude, selectedFarmLongitude]
         : [-16.6869, -49.2648]
-      let initialZoom = selectedFarmCoordinates ? 16 : 12
+      let initialZoom = hasSelectedFarmCoordinates ? 16 : 12
 
-      if (!selectedFarmCoordinates && lastPastureLocation) {
+      if (!hasSelectedFarmCoordinates && lastPastureLocation) {
         try {
           const location = JSON.parse(lastPastureLocation)
           if (hasValidCoordinates(location.lat, location.lng)) {
@@ -618,7 +666,7 @@ export default function PastureMapInterface() {
 
         if (coordinates.length < 3 || !Number.isFinite(area) || area <= 0) return
 
-        const color = PASTURE_COLORS[pastures.length % PASTURE_COLORS.length]
+        const color = PASTURE_COLORS[pastureCount % PASTURE_COLORS.length]
         layer.setStyle({ color, fillColor: color, fillOpacity: 0.3, weight: 3 })
         drawnItems.addLayer(layer)
 
@@ -642,13 +690,8 @@ export default function PastureMapInterface() {
       mapRef.current = map
       drawControlRef.current = drawControl
       drawnItemsRef.current = drawnItems
-      if (selectedFarmCoordinates) {
-        centerMapAt(
-          selectedFarmCoordinates.latitude,
-          selectedFarmCoordinates.longitude,
-          16,
-          selectedFarmName,
-        )
+      if (selectedFarmLatitude !== undefined && selectedFarmLongitude !== undefined) {
+        centerMapAt(selectedFarmLatitude, selectedFarmLongitude, 16, selectedFarmName)
       }
       setMapInitialized(true)
       setLoading(false)
@@ -656,54 +699,18 @@ export default function PastureMapInterface() {
       console.error("Erro ao inicializar mapa:", error)
       setError(`Erro ao carregar mapa: ${error}`)
       setLoading(false)
+    } finally {
+      mapInitializationInProgressRef.current = false
     }
-  }
+  }, [centerMapAt, pastureCount, selectedFarmLatitude, selectedFarmLongitude, selectedFarmName])
 
-  const loadLeafletLibraries = (): Promise<void> => {
-    return new Promise((resolve, reject) => {
-      if (window.L) {
-        resolve()
-        return
-      }
+  useEffect(() => {
+    void initializeLeafletMap()
+  }, [initializeLeafletMap])
 
-      const cssLink = document.createElement("link")
-      cssLink.rel = "stylesheet"
-      cssLink.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      document.head.appendChild(cssLink)
-
-      const drawCssLink = document.createElement("link")
-      drawCssLink.rel = "stylesheet"
-      drawCssLink.href = "https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
-      document.head.appendChild(drawCssLink)
-
-      const leafletScript = document.createElement("script")
-      leafletScript.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-      leafletScript.async = true
-
-      leafletScript.onload = () => {
-        const drawScript = document.createElement("script")
-        drawScript.src = "https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"
-        drawScript.async = true
-
-        drawScript.onload = () => {
-          const geometryScript = document.createElement("script")
-          geometryScript.src = "https://unpkg.com/leaflet-geometryutil@0.10.1/src/leaflet.geometryutil.js"
-          geometryScript.async = true
-          geometryScript.onload = () => resolve()
-          geometryScript.onerror = () => reject(new Error("Failed to load GeometryUtil"))
-          document.head.appendChild(geometryScript)
-        }
-        drawScript.onerror = () => reject(new Error("Failed to load Leaflet Draw"))
-        document.head.appendChild(drawScript)
-      }
-      leafletScript.onerror = () => reject(new Error("Failed to load Leaflet"))
-      document.head.appendChild(leafletScript)
-    })
-  }
-
-  const getOcupacaoForPasture = (pastureId: string) => {
+  const getOcupacaoForPasture = useCallback((pastureId: string) => {
     return ocupacoes.find((o) => o.pasto_id === pastureId && o.status === "ativo")
-  }
+  }, [ocupacoes])
 
   const getAplicacoesForPasture = (pastureId: string) => {
     return aplicacoes.filter((a) => a.pasto_id === pastureId)
@@ -764,7 +771,7 @@ export default function PastureMapInterface() {
       polygon.bindPopup(createInternalAreaPopup(area))
       drawnItemsRef.current.addLayer(polygon)
     })
-  }, [pastures, internalAreas, ocupacoes])
+  }, [getOcupacaoForPasture, pastures, internalAreas])
 
   const savePasture = async () => {
     if (!selectedPasture || !newPastureName.trim()) return

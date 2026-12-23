@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -60,11 +60,7 @@ export default function ConfiguracoesPage() {
   const router = useRouter()
   const { selectedFarmIds, setSelectedFarms, setFazendas } = useFarm()
 
-  useEffect(() => {
-    loadUserData()
-  }, [])
-
-  const loadUserData = async () => {
+  const loadUserData = useCallback(async () => {
     try {
       const {
         data: { user },
@@ -99,7 +95,11 @@ export default function ConfiguracoesPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [router, setFazendas, supabase])
+
+  useEffect(() => {
+    void loadUserData()
+  }, [loadUserData])
 
   const handleCreateFarm = async () => {
     if (!newFarm.nome.trim()) {

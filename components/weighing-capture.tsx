@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -54,26 +54,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
   }, [isConnected])
 
   // Auto-capture when capturing is enabled and we have a stable reading
-  useEffect(() => {
-    if (!isConnected || !isCapturing || !currentWeight) return
-
-    // Avoid capturing the same weight twice
-    if (currentWeight === lastCapturedWeight) return
-
-    // Capture the current reading
-    const reading: WeightReading = {
-      weight: currentWeight,
-      unit: "kg",
-      animalId: currentAnimalId || null,
-      stable: true,
-      timestamp: new Date().toISOString(),
-    }
-
-    handleCaptureReading(reading)
-    setLastCapturedWeight(currentWeight)
-  }, [isConnected, isCapturing, currentWeight, currentAnimalId, lastCapturedWeight])
-
-  const handleCaptureReading = (reading: WeightReading) => {
+  const handleCaptureReading = useCallback((reading: WeightReading) => {
     if (!reading.weight || reading.weight <= 0) return
 
     // Avoid duplicate captures within 2 seconds
@@ -95,7 +76,26 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
         timestamp: new Date(reading.timestamp),
       })
     }
-  }
+  }, [capturedReadings, onWeightCaptured])
+
+  useEffect(() => {
+    if (!isConnected || !isCapturing || !currentWeight) return
+
+    // Avoid capturing the same weight twice
+    if (currentWeight === lastCapturedWeight) return
+
+    // Capture the current reading
+    const reading: WeightReading = {
+      weight: currentWeight,
+      unit: "kg",
+      animalId: currentAnimalId || null,
+      stable: true,
+      timestamp: new Date().toISOString(),
+    }
+
+    handleCaptureReading(reading)
+    setLastCapturedWeight(currentWeight)
+  }, [isConnected, isCapturing, currentWeight, currentAnimalId, lastCapturedWeight, handleCaptureReading])
 
   const toggleCapture = () => {
     if (!isConnected) {

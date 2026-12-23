@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -84,11 +84,7 @@ export default function PropriedadesPage() {
 
   const supabase = createClient()
 
-  useEffect(() => {
-    loadPropriedades()
-  }, [])
-
-  const loadPropriedades = async () => {
+  const loadPropriedades = useCallback(async () => {
     setLoading(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
@@ -133,7 +129,11 @@ export default function PropriedadesPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [setFazendas, supabase])
+
+  useEffect(() => {
+    void loadPropriedades()
+  }, [loadPropriedades])
 
   const handleOpenDialog = (fazenda?: Fazenda) => {
     if (fazenda) {

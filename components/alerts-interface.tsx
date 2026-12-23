@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -42,11 +42,7 @@ export function AlertsInterface() {
   const [statusFilter, setStatusFilter] = useState("pending")
   const [weighingAnimal, setWeighingAnimal] = useState<any>(null)
 
-  useEffect(() => {
-    loadAlerts()
-  }, [])
-
-  const loadAlerts = async () => {
+  const loadAlerts = useCallback(async () => {
     try {
       const supabase = createClient()
 
@@ -187,7 +183,11 @@ export function AlertsInterface() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [toast])
+
+  useEffect(() => {
+    void loadAlerts()
+  }, [loadAlerts])
 
   const markAsResolved = async (alertId: string) => {
     setAlerts((prev) => prev.map((alert) => (alert.id === alertId ? { ...alert, resolved: true } : alert)))
