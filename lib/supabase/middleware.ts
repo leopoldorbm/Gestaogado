@@ -48,8 +48,12 @@ export async function updateSession(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
   const isAdminPage = pathname.startsWith("/admin-panel-x7k9m")
+  const isProtectedApiPath = ["/api/admin", "/api/serial-proxy", "/api/xr5000-proxy"].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  )
   const isApplicationPath =
     isAdminPage ||
+    isProtectedApiPath ||
     [
       "/comunicacao",
       "/dashboard",
@@ -65,7 +69,17 @@ export async function updateSession(request: NextRequest) {
       "/propriedades",
     ].some((path) => pathname.startsWith(path))
 
+  const apiAccessResponse = (status: number, message: string) => {
+    const response = NextResponse.json(
+      { error: message },
+      { status, headers: { "Cache-Control": "private, no-store" } },
+    )
+    supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie))
+    return response
+  }
+
   if (isApplicationPath && !user) {
+    if (isProtectedApiPath) return apiAccessResponse(401, "Autenticação necessária")
     const url = request.nextUrl.clone()
     url.pathname = "/auth/login"
     return NextResponse.redirect(url)
@@ -89,6 +103,12 @@ export async function updateSession(request: NextRequest) {
       .maybeSingle()
 
     if (profileError || profile?.status_acesso !== "ativo") {
+      if (isProtectedApiPath) {
+        return apiAccessResponse(
+          profileError ? 503 : 403,
+          profileError ? "Não foi possível verificar o acesso" : "A conta não tem acesso ativo",
+        )
+      }
       const url = request.nextUrl.clone()
       url.pathname = "/auth/login"
       url.searchParams.set("reason", profileError ? "access-check" : "access")

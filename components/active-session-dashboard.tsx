@@ -243,15 +243,15 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
           return
         }
 
-        const { error } = await supabase
+        const { count, error } = await supabase
           .from("arc968_session_classifications")
-          .delete()
+          .delete({ count: "exact" })
           .eq("user_id", authData.user.id)
           .eq("session_id", session.id)
           .eq("record_id", animalId)
 
-        if (error) {
-          alert("Não foi possível remover a classificação salva. Tente novamente.")
+        if (error || count === null || count < 1) {
+          alert("Não foi possível confirmar a remoção da classificação salva. Tente novamente.")
           return
         }
       } catch {
