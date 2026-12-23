@@ -20,6 +20,7 @@ import {
   Zap,
   Calendar,
   AlertTriangle,
+  Gamepad2,
 } from "lucide-react"
 import { useScaleConnection } from "@/contexts/scale-connection-context"
 import { ARC968_CONTROLS, getArc968ActionLabel, useArc968Buttons } from "@/contexts/arc968-button-context"
@@ -106,17 +107,21 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
 
       const pressedNow = new Set<string>()
       for (const control of ARC968_CONTROLS) {
-        const action = activeProfile.mappings[control.id]
-        if (!action || !gamepad.buttons[control.gamepadIndex]?.pressed) continue
+        const button = gamepad.buttons[control.gamepadIndex]
+        const isPressed = button?.pressed || (button?.value ?? 0) >= 0.5
+        if (!isPressed) continue
         pressedNow.add(control.id)
-        if (!previousPressed.has(control.id)) {
-          if (hasAnimalIdentifier) {
-            setPendingClassification(action)
-            setPendingControlId(control.id)
-            setArc968Feedback(`${getArc968ActionLabel(action, classifications)} selecionada por ${control.label}.`)
-          } else {
-            setArc968Feedback("Identifique o animal antes de usar a botoeira.")
-          }
+        if (previousPressed.has(control.id)) continue
+
+        const action = activeProfile.mappings[control.id]
+        if (!action) {
+          setArc968Feedback(`${control.label} pressionado. Nenhuma classificação está mapeada para este botão.`)
+        } else if (hasAnimalIdentifier) {
+          setPendingClassification(action)
+          setPendingControlId(control.id)
+          setArc968Feedback(`${getArc968ActionLabel(action, classifications)} selecionada por ${control.label}.`)
+        } else {
+          setArc968Feedback(`${control.label} pressionado. Identifique o animal para aplicar a classificação.`)
         }
       }
       previousPressed = pressedNow
@@ -243,15 +248,15 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
           return
         }
 
-        const { error } = await supabase
+        const { count, error } = await supabase
           .from("arc968_session_classifications")
-          .delete()
+          .delete({ count: "exact" })
           .eq("user_id", authData.user.id)
           .eq("session_id", session.id)
           .eq("record_id", animalId)
 
-        if (error) {
-          alert("Não foi possível remover a classificação salva. Tente novamente.")
+        if (error || count === null || count < 1) {
+          alert("Não foi possível confirmar a remoção da classificação salva. Tente novamente.")
           return
         }
       } catch {
@@ -393,7 +398,10 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground" aria-live="polite">{arc968Feedback}</p>
+                <div className="flex items-start gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-3 text-sm leading-relaxed" role="status" aria-live="polite" aria-atomic="true">
+                  <Gamepad2 className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="font-medium text-foreground">{arc968Feedback}</span>
+                </div>
               </div>
 
               {!scaleConnected && (
