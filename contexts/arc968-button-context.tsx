@@ -219,38 +219,23 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
     const profileName = profile.name.trim()
     if (!profileName || profileName.length > 80) throw new Error("O nome do perfil deve ter entre 1 e 80 caracteres.")
 
-    const { error: deactivateError } = await supabase
-      .from("arc968_button_profiles")
-      .update({ is_active: false, updated_at: new Date().toISOString() })
-      .eq("user_id", authData.user.id)
-    if (deactivateError) throw deactivateError
+    const { data: savedProfileId, error } = await supabase.rpc("save_arc968_button_profile", {
+      p_profile_id: profile.isPersisted ? profile.id : null,
+      p_profile_name: profileName,
+      p_gamepad_id: profile.gamepadId,
+      p_mappings: profile.mappings,
+    })
 
-    const profileData = {
-      user_id: authData.user.id,
-      profile_name: profileName,
-      gamepad_id: profile.gamepadId,
-      mappings: profile.mappings,
-      is_active: true,
-      updated_at: new Date().toISOString(),
-    }
-    const result = profile.isPersisted
-      ? await supabase
-          .from("arc968_button_profiles")
-          .update(profileData)
-          .eq("id", profile.id)
-          .eq("user_id", authData.user.id)
-          .select("id")
-          .single()
-      : await supabase.from("arc968_button_profiles").insert(profileData).select("id").single()
+    if (error) throw error
+    if (typeof savedProfileId !== "string") throw new Error("O Supabase não retornou o perfil salvo.")
 
-    if (result.error) throw result.error
     setDraftProfiles((current) => current.filter((item) => item.id !== profile.id))
     setProfileEdits((current) => {
       const next = { ...current }
       delete next[profile.id]
       return next
     })
-    setSelectedProfileId(result.data.id)
+    setSelectedProfileId(savedProfileId)
     await refreshProfiles()
   }, [activeProfileId, profiles, refreshProfiles, supabase, userId])
 
