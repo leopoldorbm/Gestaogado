@@ -1,18 +1,9 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Separator as FarmMenuSeparator } from "@/components/ui/separator"
-import { Settings, LogOut, User, Building2, Home, ArrowLeft, MapPin, Plus, ChevronDown, Pencil, Check } from "lucide-react"
+import { Settings, LogOut, User, Building2, Home, ArrowLeft, MapPin, Plus, ChevronDown, Pencil, Check, Gamepad2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useFarm } from "@/contexts/farm-context"
@@ -30,6 +21,7 @@ export function AppHeader() {
   } = useFarm()
   const [userEmail, setUserEmail] = useState<string>("")
   const farmMenuRef = useRef<HTMLDetailsElement>(null)
+  const settingsMenuRef = useRef<HTMLDetailsElement>(null)
   const router = useRouter()
 
   let supabase: any
@@ -40,16 +32,7 @@ export function AppHeader() {
     supabase = null
   }
 
-  useEffect(() => {
-    if (supabase) {
-      loadUserAndFarms()
-    } else {
-      console.warn("[v0] Supabase client not available - using offline mode")
-      setIsLoading(false)
-    }
-  }, [])
-
-  const loadUserAndFarms = async () => {
+  const loadUserAndFarms = useCallback(async () => {
     if (!supabase) return
 
     setIsLoading(true)
@@ -83,7 +66,16 @@ export function AppHeader() {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [setFazendas, setIsLoading, setSelectedFarms, supabase])
+
+  useEffect(() => {
+    if (supabase) {
+      void loadUserAndFarms()
+    } else {
+      console.warn("[v0] Supabase client not available - using offline mode")
+      setIsLoading(false)
+    }
+  }, [loadUserAndFarms, setIsLoading, supabase])
 
   const handleFarmToggle = (farmId: string, checked: boolean) => {
     if (selectedFarmIds === null) {
@@ -97,16 +89,18 @@ export function AppHeader() {
     setSelectedFarms(nextSelection.length > 0 ? nextSelection : null)
   }
 
+  const navigateFromSettings = (path: string) => {
+    if (settingsMenuRef.current) settingsMenuRef.current.open = false
+    router.push(path)
+  }
+
   const handleLogout = async () => {
+    if (settingsMenuRef.current) settingsMenuRef.current.open = false
     if (supabase) {
       await supabase.auth.signOut()
     }
     setSelectedFarms(null)
     router.push("/auth/login")
-  }
-
-  const getUserInitials = (email: string) => {
-    return email.split("@")[0].substring(0, 2).toUpperCase()
   }
 
   const selectedFarmName =
@@ -115,19 +109,6 @@ export function AppHeader() {
       : selectedFarmIds.length === 1
         ? fazendas.find((farm) => farm.id === selectedFarmIds[0])?.nome || "Fazenda selecionada"
         : `${selectedFarmIds.length} fazendas selecionadas`
-
-  if (isLoading) {
-    return (
-      <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-14 items-center justify-between">
-          <div className="flex items-center space-x-4">
-<h1 className="hidden text-xl font-semibold md:block">Agro DPE</h1>
-          </div>
-          <div className="animate-pulse h-8 w-32 bg-muted rounded"></div>
-        </div>
-      </header>
-    )
-  }
 
   return (
     <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -183,7 +164,11 @@ export function AppHeader() {
                 {selectedFarmIds === null && <Check className="ml-auto size-4" aria-hidden="true" />}
               </button>
               <div role="group" aria-label="Fazendas disponíveis" className="flex flex-col gap-1 py-1">
-                {fazendas.length === 0 ? (
+                {isLoading ? (
+                  <p className="px-2 py-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                    Carregando fazendas…
+                  </p>
+                ) : fazendas.length === 0 ? (
                   <p className="px-2 py-2 text-sm text-muted-foreground">Nenhuma fazenda cadastrada</p>
                 ) : (
                   fazendas.map((farm) => (
@@ -247,46 +232,88 @@ export function AppHeader() {
         </div>
 
         <div className="flex items-center space-x-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="relative h-8 w-8 rounded-full bg-transparent">
-                <Avatar className="h-8 w-8">
-                  <AvatarFallback>{getUserInitials(userEmail)}</AvatarFallback>
-                </Avatar>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-56" align="end" forceMount>
-              <div className="flex items-center justify-start gap-2 p-2">
-                <div className="flex flex-col space-y-1 leading-none">
-                  <p className="font-medium">{userEmail}</p>
-                  {selectedFarmName && (
-                    <p className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Building2 className="h-3 w-3" />
-                      {selectedFarmName}
-                    </p>
-                  )}
-                </div>
+          <details ref={settingsMenuRef} className="relative">
+            <summary
+              aria-label="Configurações"
+              aria-controls="settings-menu-content"
+              className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-md border bg-background px-2 text-sm font-medium shadow-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring sm:px-3"
+              title="Configurações"
+            >
+              <Settings className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Configurações</span>
+            </summary>
+            <div
+              id="settings-menu-content"
+              role="region"
+              aria-label="Menu de configurações"
+              className="absolute right-0 top-full z-[1100] mt-2 w-64 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+            >
+              <div className="flex flex-col gap-1 px-2 py-2">
+                <p className="font-medium">{userEmail || "Navegação"}</p>
+                {userEmail ? (
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Building2 className="size-3" aria-hidden="true" />
+                    {selectedFarmName}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Entre para salvar alterações</p>
+                )}
               </div>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => router.push("/propriedades")}>
-                <MapPin className="mr-2 h-4 w-4" />
-                <span>Gerenciar Propriedades</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => router.push("/configuracoes")}>
-                <Settings className="mr-2 h-4 w-4" />
-                <span>Configuracoes</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => router.push("/configuracoes")}>
-                <User className="mr-2 h-4 w-4" />
-                <span>Perfil</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleLogout}>
-                <LogOut className="mr-2 h-4 w-4" />
-                <span>Sair</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <div role="group" aria-label="Configuração" className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => navigateFromSettings("/configuracoes")}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Settings className="size-4" aria-hidden="true" />
+                  Configurações gerais
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateFromSettings("/configuracoes/hardware")}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Building2 className="size-4" aria-hidden="true" />
+                  Hardware
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateFromSettings("/configuracoes/hardware/botoeiras")}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Gamepad2 className="size-4" aria-hidden="true" />
+                  Botoeiras ARC-968
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateFromSettings("/propriedades")}
+                  className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <MapPin className="size-4" aria-hidden="true" />
+                  Gerenciar propriedades
+                </button>
+                {userEmail ? (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <LogOut className="size-4" aria-hidden="true" />
+                    Sair
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigateFromSettings("/auth/login")}
+                    className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <User className="size-4" aria-hidden="true" />
+                    Entrar
+                  </button>
+                )}
+              </div>
+            </div>
+          </details>
         </div>
       </div>
     </header>

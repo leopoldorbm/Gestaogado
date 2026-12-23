@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -44,81 +44,7 @@ export function CattleRegistrationForm() {
   const [databaseError, setDatabaseError] = useState<string | null>(null)
   const [isCheckingDatabase, setIsCheckingDatabase] = useState(true)
 
-  useEffect(() => {
-    checkDatabaseSetup()
-  }, [])
-
-  useEffect(() => {
-    if (selectedFazenda) {
-      loadLotes(selectedFazenda)
-    } else {
-      setLotes([])
-    }
-  }, [selectedFazenda])
-
-  const checkDatabaseSetup = async () => {
-    setIsCheckingDatabase(true)
-    setDatabaseError(null)
-
-    try {
-      const supabase = createClient()
-
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Connection timeout")), 20000),
-      )
-
-      const fazendaQueryPromise = supabase.from("fazendas").select("id").limit(1)
-      const gadoQueryPromise = supabase.from("gado").select("id").limit(1)
-
-      const [fazendaResult, gadoResult] = (await Promise.all([
-        Promise.race([fazendaQueryPromise, timeoutPromise]),
-        Promise.race([gadoQueryPromise, timeoutPromise]),
-      ])) as any[]
-
-      if (fazendaResult.error && fazendaResult.error.message.includes("does not exist")) {
-        setDatabaseError("As tabelas do banco de dados ainda não foram criadas. Execute os scripts SQL primeiro.")
-        return
-      }
-
-      if (gadoResult.error && gadoResult.error.message.includes("does not exist")) {
-        setDatabaseError("As tabelas do banco de dados ainda não foram criadas. Execute os scripts SQL primeiro.")
-        return
-      }
-
-      if (fazendaResult.error || gadoResult.error) {
-        const error = fazendaResult.error || gadoResult.error
-        console.error("Erro ao verificar banco:", error)
-
-        if (error.message.includes("schema cache")) {
-          setDatabaseError("As tabelas do banco de dados não foram encontradas. Execute os scripts SQL primeiro.")
-          return
-        }
-
-        setDatabaseError(`Erro de conexão: ${error.message}`)
-        return
-      }
-
-      console.log("[v0] Database check successful - tables exist and are accessible")
-      setDatabaseError(null)
-      loadFazendas()
-      loadAnimais()
-    } catch (error: any) {
-      console.error("Erro ao verificar configuração do banco:", error)
-      if (error.message === "Connection timeout") {
-        setDatabaseError(
-          "Timeout na conexão com o banco de dados. A conexão está lenta. Tente novamente em alguns segundos.",
-        )
-      } else if (error.message && error.message.includes("NetworkError")) {
-        setDatabaseError("Erro de rede ao conectar com o banco de dados. Verifique sua conexão com a internet.")
-      } else {
-        setDatabaseError("Erro ao verificar configuração do banco de dados. Tente recarregar a página.")
-      }
-    } finally {
-      setIsCheckingDatabase(false)
-    }
-  }
-
-  const loadFazendas = async () => {
+  const loadFazendas = useCallback(async () => {
     try {
       const supabase = createClient()
 
@@ -148,9 +74,9 @@ export function CattleRegistrationForm() {
         setDatabaseError("Erro ao carregar dados das fazendas")
       }
     }
-  }
+  }, [])
 
-  const loadLotes = async (fazendaId: string) => {
+  const loadLotes = useCallback(async (fazendaId: string) => {
     try {
       const supabase = createClient()
 
@@ -176,9 +102,9 @@ export function CattleRegistrationForm() {
       console.error("Erro ao carregar lotes:", error)
       setLotes([])
     }
-  }
+  }, [])
 
-  const loadAnimais = async () => {
+  const loadAnimais = useCallback(async () => {
     try {
       const supabase = createClient()
 
@@ -200,7 +126,62 @@ export function CattleRegistrationForm() {
       console.error("Erro ao carregar animais:", error)
       setAnimais([])
     }
-  }
+  }, [])
+
+  const checkDatabaseSetup = useCallback(async () => {
+    setIsCheckingDatabase(true)
+    setDatabaseError(null)
+
+    try {
+      const supabase = createClient()
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("Connection timeout")), 20000),
+      )
+      const fazendaQueryPromise = supabase.from("fazendas").select("id").limit(1)
+      const gadoQueryPromise = supabase.from("gado").select("id").limit(1)
+      const [fazendaResult, gadoResult] = (await Promise.all([
+        Promise.race([fazendaQueryPromise, timeoutPromise]),
+        Promise.race([gadoQueryPromise, timeoutPromise]),
+      ])) as any[]
+
+      if (fazendaResult.error && fazendaResult.error.message.includes("does not exist")) {
+        setDatabaseError("As tabelas do banco de dados ainda não foram criadas. Execute os scripts SQL primeiro.")
+        return
+      }
+      if (gadoResult.error && gadoResult.error.message.includes("does not exist")) {
+        setDatabaseError("As tabelas do banco de dados ainda não foram criadas. Execute os scripts SQL primeiro.")
+        return
+      }
+      if (fazendaResult.error || gadoResult.error) {
+        const error = fazendaResult.error || gadoResult.error
+        console.error("Erro ao verificar banco:", error)
+        if (error.message.includes("schema cache")) {
+          setDatabaseError("As tabelas do banco de dados não foram encontradas. Execute os scripts SQL primeiro.")
+          return
+        }
+        setDatabaseError(`Erro de conexão: ${error.message}`)
+        return
+      }
+
+      console.log("[v0] Database check successful - tables exist and are accessible")
+      setDatabaseError(null)
+      void loadFazendas()
+      void loadAnimais()
+    } catch (error: any) {
+      console.error("Erro ao verificar configuração do banco:", error)
+      if (error.message === "Connection timeout") {
+        setDatabaseError(
+          "Timeout na conexão com o banco de dados. A conexão está lenta. Tente novamente em alguns segundos.",
+        )
+      } else if (error.message && error.message.includes("NetworkError")) {
+        setDatabaseError("Erro de rede ao conectar com o banco de dados. Verifique sua conexão com a internet.")
+      } else {
+        setDatabaseError("Erro ao verificar configuração do banco de dados. Tente recarregar a página.")
+      }
+    } finally {
+      setIsCheckingDatabase(false)
+    }
+  }, [loadAnimais, loadFazendas])
 
   const [formData, setFormData] = useState({
     marca_fogo: "",
@@ -218,6 +199,18 @@ export function CattleRegistrationForm() {
     peso_inicial: "",
     observacoes_peso: "",
   })
+
+  useEffect(() => {
+    void checkDatabaseSetup()
+  }, [checkDatabaseSetup])
+
+  useEffect(() => {
+    if (selectedFazenda) {
+      void loadLotes(selectedFazenda)
+    } else {
+      setLotes([])
+    }
+  }, [loadLotes, selectedFazenda])
 
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({
@@ -373,7 +366,7 @@ export function CattleRegistrationForm() {
                   Execute o script (opcional):{" "}
                   <code className="bg-muted px-1 rounded">scripts/02-seed-sample-data.sql</code>
                 </li>
-                <li>Clique em "Verificar Novamente" abaixo</li>
+                <li>Clique em &quot;Verificar Novamente&quot; abaixo</li>
               </ol>
             </div>
 

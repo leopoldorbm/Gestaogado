@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
@@ -52,11 +52,7 @@ export function ReportsInterface() {
   const [loading, setLoading] = useState(true)
   const [selectedPeriod, setSelectedPeriod] = useState("6")
 
-  useEffect(() => {
-    loadReportData()
-  }, [selectedPeriod])
-
-  const loadReportData = async () => {
+  const loadReportData = useCallback(async () => {
     try {
       const supabase = createClient()
 
@@ -211,7 +207,11 @@ export function ReportsInterface() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [selectedPeriod])
+
+  useEffect(() => {
+    void loadReportData()
+  }, [loadReportData])
 
   if (loading) {
     return (

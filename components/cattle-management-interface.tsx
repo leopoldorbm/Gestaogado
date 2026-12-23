@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -71,11 +71,7 @@ export function CattleManagementInterface() {
   const [loteFilter, setLoteFilter] = useState("todos")
   const [pastoFilter, setPastoFilter] = useState("todos")
 
-  useEffect(() => {
-    loadData()
-  }, [selectedFarmIds])
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true)
     setConnectionError(null)
 
@@ -178,7 +174,11 @@ export function CattleManagementInterface() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [selectedFarmIds, toast])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
 
   const getLastWeighing = (pesagens: { peso: number; data_pesagem: string }[]) => {
     if (!pesagens || pesagens.length === 0) return null

@@ -24,6 +24,19 @@ export async function requireAdminContext(): Promise<AdminContextResult> {
     return { ok: false, status: 403, message: "Acesso administrativo necessário" }
   }
 
+  const { data: profile, error: profileError } = await sessionClient
+    .from("profiles")
+    .select("status_acesso")
+    .eq("id", data.user.id)
+    .maybeSingle()
+
+  if (profileError) {
+    return { ok: false, status: 503, message: "Não foi possível verificar o acesso administrativo" }
+  }
+  if (profile?.status_acesso !== "ativo") {
+    return { ok: false, status: 403, message: "A conta não tem acesso ativo" }
+  }
+
   const config = getSupabasePublicConfig()
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!config || !serviceRoleKey) {

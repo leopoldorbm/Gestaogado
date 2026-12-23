@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -60,11 +60,7 @@ export default function LotesPage() {
     capacidade_animais: "",
   })
 
-  useEffect(() => {
-    loadLotes()
-  }, [selectedFarmIds])
-
-  const loadLotes = async () => {
+  const loadLotes = useCallback(async () => {
     setLoading(true)
     try {
       const supabase = createClient()
@@ -121,7 +117,11 @@ export default function LotesPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [selectedFarmIds, toast])
+
+  useEffect(() => {
+    void loadLotes()
+  }, [loadLotes])
 
   const handleOpenDialog = (lote?: Lote) => {
     if (lote) {

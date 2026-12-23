@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -38,12 +38,7 @@ export function ExcelExportInterface() {
 
   const supabase = createClient()
 
-  useEffect(() => {
-    loadFarms()
-    updateAnimalCount()
-  }, [exportOptions])
-
-  const loadFarms = async () => {
+  const loadFarms = useCallback(async () => {
     try {
       const { data, error } = await supabase.from("fazendas").select("id, nome").order("nome")
 
@@ -54,9 +49,9 @@ export function ExcelExportInterface() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [supabase])
 
-  const updateAnimalCount = async () => {
+  const updateAnimalCount = useCallback(async () => {
     try {
       let query = supabase.from("gado").select("id", { count: "exact" })
 
@@ -76,7 +71,12 @@ export function ExcelExportInterface() {
       console.error("Erro ao contar animais:", error)
       setAnimalCount(0)
     }
-  }
+  }, [exportOptions, supabase])
+
+  useEffect(() => {
+    void loadFarms()
+    void updateAnimalCount()
+  }, [exportOptions, loadFarms, updateAnimalCount])
 
   const exportData = async () => {
     if (animalCount === 0) return

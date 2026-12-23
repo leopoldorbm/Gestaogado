@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -39,16 +39,7 @@ export function FarmSelector() {
 
   const supabase = createClient()
 
-  useEffect(() => {
-    loadFazendas()
-    // Load selected farm from localStorage
-    const saved = localStorage.getItem("selectedFarm")
-    if (saved) {
-      setSelectedFarm(saved)
-    }
-  }, [])
-
-  const loadFazendas = async () => {
+  const loadFazendas = useCallback(async () => {
     try {
       const { data, error } = await supabase.from("fazendas").select("*").order("nome")
 
@@ -57,7 +48,16 @@ export function FarmSelector() {
     } catch (error) {
       console.error("Erro ao carregar fazendas:", error)
     }
-  }
+  }, [supabase])
+
+  useEffect(() => {
+    void loadFazendas()
+    // Load selected farm from localStorage
+    const saved = localStorage.getItem("selectedFarm")
+    if (saved) {
+      setSelectedFarm(saved)
+    }
+  }, [loadFazendas])
 
   const handleFarmChange = (farmId: string) => {
     setSelectedFarm(farmId)

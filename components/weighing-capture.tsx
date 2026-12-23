@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -14,6 +14,8 @@ interface WeightReading {
   timestamp: string
   raw?: string
 }
+
+const MAX_CAPTURED_READINGS = 100
 
 interface WeighingCaptureProps {
   isConnected: boolean
@@ -32,7 +34,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
 
   // Create a reading object from current props
   useEffect(() => {
-    if (currentWeight) {
+    if (currentWeight !== null && currentWeight !== undefined) {
       setCurrentReading({
         weight: currentWeight,
         unit: "kg",
@@ -54,8 +56,32 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
   }, [isConnected])
 
   // Auto-capture when capturing is enabled and we have a stable reading
+  const handleCaptureReading = useCallback((reading: WeightReading) => {
+    if (!reading.weight || reading.weight <= 0) return
+
+    // Avoid duplicate captures within 2 seconds
+    const lastReading = capturedReadings[capturedReadings.length - 1]
+    if (lastReading) {
+      const timeDiff = new Date(reading.timestamp).getTime() - new Date(lastReading.timestamp).getTime()
+      if (timeDiff < 2000 && Math.abs((reading.weight || 0) - (lastReading.weight || 0)) < 0.5) {
+        return // Skip duplicate reading
+      }
+    }
+
+    setCapturedReadings((prev) => [...prev.slice(-(MAX_CAPTURED_READINGS - 1)), reading])
+    
+    // Call the callback with the correct format
+    if (reading.weight && onWeightCaptured) {
+      onWeightCaptured({
+        weight: reading.weight,
+        animalId: reading.animalId || undefined,
+        timestamp: new Date(reading.timestamp),
+      })
+    }
+  }, [capturedReadings, onWeightCaptured])
+
   useEffect(() => {
-    if (!isConnected || !isCapturing || !currentWeight) return
+    if (!isConnected || !isCapturing || currentWeight === null || currentWeight === undefined) return
 
     // Avoid capturing the same weight twice
     if (currentWeight === lastCapturedWeight) return
@@ -71,31 +97,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
 
     handleCaptureReading(reading)
     setLastCapturedWeight(currentWeight)
-  }, [isConnected, isCapturing, currentWeight, currentAnimalId, lastCapturedWeight])
-
-  const handleCaptureReading = (reading: WeightReading) => {
-    if (!reading.weight || reading.weight <= 0) return
-
-    // Avoid duplicate captures within 2 seconds
-    const lastReading = capturedReadings[capturedReadings.length - 1]
-    if (lastReading) {
-      const timeDiff = new Date(reading.timestamp).getTime() - new Date(lastReading.timestamp).getTime()
-      if (timeDiff < 2000 && Math.abs((reading.weight || 0) - (lastReading.weight || 0)) < 0.5) {
-        return // Skip duplicate reading
-      }
-    }
-
-    setCapturedReadings((prev) => [...prev, reading])
-    
-    // Call the callback with the correct format
-    if (reading.weight && onWeightCaptured) {
-      onWeightCaptured({
-        weight: reading.weight,
-        animalId: reading.animalId || undefined,
-        timestamp: new Date(reading.timestamp),
-      })
-    }
-  }
+  }, [isConnected, isCapturing, currentWeight, currentAnimalId, lastCapturedWeight, handleCaptureReading])
 
   const toggleCapture = () => {
     if (!isConnected) {
@@ -138,7 +140,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
             {/* Current Weight */}
             <div className="text-center">
               <div className="text-4xl font-bold text-primary">
-                {currentReading?.weight ? `${currentReading.weight.toFixed(1)} ${currentReading.unit}` : "---.-- kg"}
+                {typeof currentReading?.weight === "number" ? `${currentReading.weight.toFixed(1)} ${currentReading.unit}` : "---.-- kg"}
               </div>
               {currentReading?.stable && (
                 <Badge variant="outline" className="mt-2">
@@ -193,7 +195,7 @@ export function WeighingCapture({ isConnected, currentWeight, currentAnimalId, o
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Zap className="h-5 w-5" />
-              Pesagens Capturadas ({capturedReadings.length})
+              Pesagens Recentes ({capturedReadings.length})
             </CardTitle>
           </CardHeader>
           <CardContent>

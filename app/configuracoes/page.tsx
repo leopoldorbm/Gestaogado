@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -19,7 +19,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { toast } from "@/components/ui/use-toast"
-import { Building2, User, Lock, Trash2, Plus, Save } from "lucide-react"
+import { Building2, User, Lock, Trash2, Plus, Save, Cpu } from "lucide-react"
+import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useFarm } from "@/contexts/farm-context"
@@ -59,11 +60,7 @@ export default function ConfiguracoesPage() {
   const router = useRouter()
   const { selectedFarmIds, setSelectedFarms, setFazendas } = useFarm()
 
-  useEffect(() => {
-    loadUserData()
-  }, [])
-
-  const loadUserData = async () => {
+  const loadUserData = useCallback(async () => {
     try {
       const {
         data: { user },
@@ -98,7 +95,11 @@ export default function ConfiguracoesPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [router, setFazendas, supabase])
+
+  useEffect(() => {
+    void loadUserData()
+  }, [loadUserData])
 
   const handleCreateFarm = async () => {
     if (!newFarm.nome.trim()) {
@@ -363,7 +364,7 @@ export default function ConfiguracoesPage() {
                           <AlertDialogHeader>
                             <AlertDialogTitle>Deletar Fazenda</AlertDialogTitle>
                             <AlertDialogDescription>
-                              Tem certeza que deseja deletar a fazenda "{farm.nome}"? Esta ação não pode ser desfeita e
+                              Tem certeza que deseja deletar a fazenda &quot;{farm.nome}&quot;? Esta ação não pode ser desfeita e
                               todos os dados relacionados serão perdidos.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
@@ -436,6 +437,21 @@ export default function ConfiguracoesPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Cpu className="size-5 text-primary" aria-hidden="true" />
+            Configuração de hardware
+          </CardTitle>
+          <CardDescription>Configure a balança e as botoeiras usadas no manejo do curral.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline">
+            <Link href="/configuracoes/hardware">Abrir configurações de hardware</Link>
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   )
 }
