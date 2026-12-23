@@ -249,8 +249,8 @@ export default function XR5000CommunicationInterface() {
             <AlertDescription>
               <strong>Instruções:</strong>
               <ul className="mt-2 space-y-1 text-sm">
-                <li>• Para USB: Conecte o cabo USB e configure a balança para modo "Ethernet"</li>
-                <li>• Para Wi-Fi: Ative o "Wi-Fi Data Link" na tela inicial da balança</li>
+                <li>• Para USB: Conecte o cabo USB e configure a balança para modo &quot;Ethernet&quot;</li>
+                <li>• Para Wi-Fi: Ative o &quot;Wi-Fi Data Link&quot; na tela inicial da balança</li>
                 <li>• ADI: Interface REST/XML para transferência de dados completa</li>
                 <li>• SCP: Protocolo de comandos seriais para compatibilidade legada</li>
               </ul>

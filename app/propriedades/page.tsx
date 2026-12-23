@@ -435,7 +435,7 @@ export default function PropriedadesPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir Propriedade</AlertDialogTitle>
             <AlertDialogDescription>
-              Tem certeza que deseja excluir a propriedade "{fazendaToDelete?.nome}"?
+              Tem certeza que deseja excluir a propriedade &quot;{fazendaToDelete?.nome}&quot;?
               Esta acao nao pode ser desfeita e todos os dados vinculados serao removidos.
             </AlertDialogDescription>
           </AlertDialogHeader>

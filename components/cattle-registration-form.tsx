@@ -366,7 +366,7 @@ export function CattleRegistrationForm() {
                   Execute o script (opcional):{" "}
                   <code className="bg-muted px-1 rounded">scripts/02-seed-sample-data.sql</code>
                 </li>
-                <li>Clique em "Verificar Novamente" abaixo</li>
+                <li>Clique em &quot;Verificar Novamente&quot; abaixo</li>
               </ol>
             </div>
 

@@ -250,7 +250,7 @@ export function DashboardStats() {
                   <span className="text-xs text-yellow-600">Adiciona dados de exemplo para testar o sistema</span>
                 </li>
                 <li>
-                  <strong>Clique em "Verificar Status do Banco" abaixo após executar os scripts</strong>
+                  <strong>Clique em &quot;Verificar Status do Banco&quot; abaixo após executar os scripts</strong>
                 </li>
               </ol>
             </div>

@@ -364,7 +364,7 @@ export default function ConfiguracoesPage() {
                           <AlertDialogHeader>
                             <AlertDialogTitle>Deletar Fazenda</AlertDialogTitle>
                             <AlertDialogDescription>
-                              Tem certeza que deseja deletar a fazenda "{farm.nome}"? Esta ação não pode ser desfeita e
+                              Tem certeza que deseja deletar a fazenda &quot;{farm.nome}&quot;? Esta ação não pode ser desfeita e
                               todos os dados relacionados serão perdidos.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
