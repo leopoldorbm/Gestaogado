@@ -195,12 +195,35 @@ export function Arc968ButtonConfigurator() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-medium">Entradas da placa</h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">Ative “Testar entradas” e pressione um controle: o indicador ao lado da função correspondente acenderá enquanto o botão estiver pressionado.</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">Ative “Testar entradas” e pressione um controle para ver o aviso de entrada detectada.</p>
               </div>
               <Button type="button" variant={isListening ? "secondary" : "outline"} onClick={() => setIsListening((current) => !current)} disabled={!gamepadConnected}>
                 <Gamepad2 data-icon="inline-start" />
                 {isListening ? "Parar teste" : "Testar entradas"}
               </Button>
+            </div>
+
+            <div
+              className={cn(
+                "flex min-h-12 items-center gap-3 rounded-md border px-3 py-3 text-sm leading-relaxed",
+                isListening && pressedControls.size > 0
+                  ? "border-primary bg-primary/5 text-foreground"
+                  : "bg-muted/30 text-muted-foreground",
+              )}
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <Gamepad2 className={cn("size-5 shrink-0", isListening && pressedControls.size > 0 && "text-primary")} aria-hidden="true" />
+              <span>
+                {!gamepadConnected
+                  ? "Conecte a ARC-968 e pressione um botão para iniciar o teste."
+                  : !isListening
+                    ? "Controle conectado. Ative o teste para acompanhar os pressionamentos."
+                    : pressedControls.size > 0
+                      ? `Entrada detectada: ${ARC968_CONTROLS.filter((control) => pressedControls.has(control.id)).map((control) => control.label).join(", ")}.`
+                      : "Teste ativo. Pressione um botão da ARC-968."}
+              </span>
             </div>
 
             <div className="flex flex-col gap-2">
