@@ -38,12 +38,12 @@ export async function requireAdminContext(): Promise<AdminContextResult> {
   }
 
   const config = getSupabasePublicConfig()
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!config || !serviceRoleKey) {
+  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!config || !secretKey) {
     return { ok: false, status: 503, message: "Serviço administrativo indisponível" }
   }
 
-  const adminClient = createSupabaseClient(config.url, serviceRoleKey, {
+  const adminClient = createSupabaseClient(config.url, secretKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   })
 

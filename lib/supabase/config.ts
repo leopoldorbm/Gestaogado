@@ -15,10 +15,13 @@ function normalizePublicValue(value: string | undefined) {
 }
 
 export function getSupabasePublicConfig() {
-  const url = normalizePublicValue(process.env.NEXT_PUBLIC_SUPABASE_URL)
+  const url =
+    normalizePublicValue(process.env.SUPABASE_URL) ||
+    normalizePublicValue(process.env.NEXT_PUBLIC_SUPABASE_URL)
   const key =
-    normalizePublicValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
-    normalizePublicValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
+    normalizePublicValue(process.env.SUPABASE_PUBLISHABLE_KEY) ||
+    normalizePublicValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+    normalizePublicValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
 
   if (!url || !key) return null
 
@@ -30,7 +33,7 @@ export function requireSupabasePublicConfig() {
 
   if (!config) {
     throw new Error(
-      "Supabase is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      "Supabase is not configured. Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.",
     )
   }
 
