@@ -110,19 +110,6 @@ export function AppHeader() {
         ? fazendas.find((farm) => farm.id === selectedFarmIds[0])?.nome || "Fazenda selecionada"
         : `${selectedFarmIds.length} fazendas selecionadas`
 
-  if (isLoading) {
-    return (
-      <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-14 items-center justify-between">
-          <div className="flex items-center space-x-4">
-<h1 className="hidden text-xl font-semibold md:block">Agro DPE</h1>
-          </div>
-          <div className="animate-pulse h-8 w-32 bg-muted rounded"></div>
-        </div>
-      </header>
-    )
-  }
-
   return (
     <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container flex h-14 items-center justify-between">
@@ -177,7 +164,11 @@ export function AppHeader() {
                 {selectedFarmIds === null && <Check className="ml-auto size-4" aria-hidden="true" />}
               </button>
               <div role="group" aria-label="Fazendas disponíveis" className="flex flex-col gap-1 py-1">
-                {fazendas.length === 0 ? (
+                {isLoading ? (
+                  <p className="px-2 py-2 text-sm text-muted-foreground" role="status" aria-live="polite">
+                    Carregando fazendas…
+                  </p>
+                ) : fazendas.length === 0 ? (
                   <p className="px-2 py-2 text-sm text-muted-foreground">Nenhuma fazenda cadastrada</p>
                 ) : (
                   fazendas.map((farm) => (
