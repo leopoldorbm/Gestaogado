@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import { cn } from "@/lib/utils"
 import { AlertTriangle, ArrowLeft, Gamepad2, Plus, Save, Usb } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -36,10 +37,9 @@ export function Arc968ButtonConfigurator() {
   const [gamepadName, setGamepadName] = useState("")
   const [gamepadConnected, setGamepadConnected] = useState(false)
   const [isListening, setIsListening] = useState(false)
-  const [lastPressedControl, setLastPressedControl] = useState<string | null>(null)
+  const [pressedControls, setPressedControls] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
-    let previousPressed = new Set<string>()
     const inspectGamepad = () => {
       const gamepad = Array.from(navigator.getGamepads?.() ?? []).find((item) => item?.connected)
       setGamepadConnected(Boolean(gamepad))
@@ -49,18 +49,18 @@ export function Arc968ButtonConfigurator() {
       }
 
       if (!isListening || !gamepad) {
-        previousPressed = new Set()
+        setPressedControls((current) => current.size === 0 ? current : new Set())
         return
       }
 
       const pressedNow = new Set<string>()
       for (const control of ARC968_CONTROLS) {
-        if (gamepad.buttons[control.gamepadIndex]?.pressed) {
-          pressedNow.add(control.id)
-          if (!previousPressed.has(control.id)) setLastPressedControl(control.id)
-        }
+        if (gamepad.buttons[control.gamepadIndex]?.pressed) pressedNow.add(control.id)
       }
-      previousPressed = pressedNow
+      setPressedControls((current) => {
+        const unchanged = current.size === pressedNow.size && [...current].every((id) => pressedNow.has(id))
+        return unchanged ? current : pressedNow
+      })
     }
 
     inspectGamepad()
@@ -195,7 +195,7 @@ export function Arc968ButtonConfigurator() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-medium">Entradas da placa</h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">Use “Testar entradas” e pressione os controles para conferir a identificação do navegador.</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">Ative “Testar entradas” e pressione um controle: o indicador ao lado da função correspondente acenderá enquanto o botão estiver pressionado.</p>
               </div>
               <Button type="button" variant={isListening ? "secondary" : "outline"} onClick={() => setIsListening((current) => !current)} disabled={!gamepadConnected}>
                 <Gamepad2 data-icon="inline-start" />
@@ -206,24 +206,42 @@ export function Arc968ButtonConfigurator() {
             <div className="flex flex-col gap-2">
               {ARC968_CONTROLS.map((control) => {
                 const action = activeProfile.mappings[control.id] || "none"
-                const isPressed = lastPressedControl === control.id && isListening
+                const isPressed = isListening && pressedControls.has(control.id)
+                const indicatorLabel = isPressed
+                  ? `${control.label} pressionado`
+                  : isListening
+                    ? `Aguardando ${control.label}`
+                    : `Teste de entradas inativo para ${control.label}`
                 return (
-                  <div key={control.id} className={`grid min-w-0 grid-cols-1 items-center gap-3 rounded-md border p-3 sm:grid-cols-[minmax(8rem,1fr)_minmax(12rem,1.5fr)] ${isPressed ? "border-primary bg-primary/5" : "bg-background"}`}>
+                  <div key={control.id} className={cn("grid min-w-0 grid-cols-1 items-center gap-3 rounded-md border p-3 sm:grid-cols-[minmax(8rem,1fr)_minmax(12rem,1.5fr)]", isPressed ? "border-primary bg-primary/5" : "bg-background")}>
                     <div>
                       <p className="text-sm font-medium">{control.label}</p>
                       <p className="text-xs text-muted-foreground">{control.group} · entrada {control.gamepadIndex + 1}</p>
                     </div>
-                    <Select value={action} onValueChange={(value) => updateMapping(control.id, value)}>
-                      <SelectTrigger className="w-full" aria-label={`Função para ${control.label}`}>
-                        <SelectValue placeholder="Sem função" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="none">Sem função</SelectItem>
-                          {classifications.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Select value={action} onValueChange={(value) => updateMapping(control.id, value)}>
+                        <SelectTrigger className="min-w-0 flex-1" aria-label={`Função para ${control.label}`}>
+                          <SelectValue placeholder="Sem função" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="none">Sem função</SelectItem>
+                            {classifications.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <span role="img" aria-label={indicatorLabel} title={indicatorLabel} className="flex shrink-0 items-center">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "size-3 rounded-full border transition-all duration-150",
+                            isPressed
+                              ? "border-primary bg-primary ring-4 ring-primary/20 animate-pulse"
+                              : "border-muted-foreground/30 bg-muted",
+                          )}
+                        />
+                      </span>
+                    </div>
                   </div>
                 )
               })}
