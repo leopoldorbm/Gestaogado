@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -65,6 +66,8 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
     observacoes: "",
   })
   const [pendingClassification, setPendingClassification] = useState("")
+  const [pendingControlId, setPendingControlId] = useState<string | null>(null)
+  const [isSavingAnimal, setIsSavingAnimal] = useState(false)
   const [arc968Feedback, setArc968Feedback] = useState("Identifique o animal e selecione uma classificação ou use a botoeira configurada.")
   const { activeProfile } = useArc968Buttons()
 
@@ -109,6 +112,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
         if (!previousPressed.has(control.id)) {
           if (hasAnimalIdentifier) {
             setPendingClassification(action)
+            setPendingControlId(control.id)
             setArc968Feedback(`${getArc968ActionLabel(action)} selecionada por ${control.label}.`)
           } else {
             setArc968Feedback("Identifique o animal antes de usar a botoeira.")
@@ -123,7 +127,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
     return () => window.clearInterval(intervalId)
   }, [activeProfile, hasAnimalIdentifier])
 
-  const addAnimalManually = () => {
+  const addAnimalManually = async () => {
     const liveReading = scaleConnected ? receivedData : null
     const weight = liveReading?.weight ?? Number.parseFloat(manualEntry.peso)
     const finalIdv = manualEntry.idv.trim() || liveReading?.visualId?.trim() || ""
@@ -164,7 +168,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
     }
 
     const newAnimal: SessionAnimal = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       idv: recordedIdv || "Não informado",
       ide: finalIde || undefined,
       sexo: "N/I",
@@ -174,10 +178,54 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
       classificacao: pendingClassification ? getArc968ActionLabel(pendingClassification) : undefined,
     }
 
+    if (pendingClassification) {
+      const sessionName = session.nome_sessao.trim()
+      if (!sessionName || sessionName.length > 120 || !session.id.trim() || session.id.length > 120) {
+        alert("A sessão precisa ter um nome e um identificador válidos para gravar a classificação.")
+        return
+      }
+
+      setIsSavingAnimal(true)
+      try {
+        const supabase = createClient()
+        const { data: authData, error: authError } = await supabase.auth.getUser()
+        if (authError || !authData.user) {
+          setArc968Feedback("Entre na sua conta para gravar classificações ARC-968.")
+          alert("Entre na sua conta para salvar a classificação no Supabase.")
+          return
+        }
+
+        const { error } = await supabase.from("arc968_session_classifications").insert({
+          user_id: authData.user.id,
+          session_id: session.id,
+          session_name: sessionName,
+          record_id: newAnimal.id,
+          animal_idv: finalIdv || null,
+          animal_ide: finalIde || null,
+          weight,
+          classification: pendingClassification,
+          profile_name: activeProfile.name,
+          control_id: pendingControlId,
+        })
+        if (error) {
+          setArc968Feedback("Não foi possível gravar a classificação. Tente novamente.")
+          alert("Não foi possível salvar a classificação no Supabase. O animal não foi adicionado.")
+          return
+        }
+      } catch {
+        setArc968Feedback("Não foi possível gravar a classificação. Tente novamente.")
+        alert("Não foi possível salvar a classificação no Supabase. O animal não foi adicionado.")
+        return
+      } finally {
+        setIsSavingAnimal(false)
+      }
+    }
+
     setSessionAnimals((prev) => [newAnimal, ...prev])
     if (liveReading && liveReadingKey) setLastRecordedReadingKey(liveReadingKey)
     setManualEntry({ idv: "", ide: "", peso: "", observacoes: "" })
     setPendingClassification("")
+    setPendingControlId(null)
     setArc968Feedback("Identifique o próximo animal para usar as botoeiras.")
     setSpecialSituations({ brincosPerdidos: false, idvIlegivel: false })
   }
@@ -243,7 +291,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
 
       <Alert>
         <AlertDescription>
-          Os registros desta tela permanecem apenas nesta sessão do navegador. A gravação no Supabase e a leitura real da XR5000 ainda não estão habilitadas.
+          Com uma conta autenticada, as classificações feitas com a ARC-968 são salvas no Supabase. Os demais dados da sessão continuam temporários nesta tela, e a conexão física da XR5000 depende do conector local.
         </AlertDescription>
       </Alert>
 
@@ -302,6 +350,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                   onValueChange={(value) => {
                     const nextValue = value === "none" ? "" : value
                     setPendingClassification(nextValue)
+                    setPendingControlId(null)
                     setArc968Feedback(nextValue ? `${getArc968ActionLabel(nextValue)} selecionada.` : "Nenhuma classificação selecionada.")
                   }}
                 >
@@ -394,10 +443,10 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
               <Button
                 onClick={addAnimalManually}
                 className="w-full bg-green-600 hover:bg-green-700"
-                disabled={scaleConnected && (!receivedData?.stable || liveReadingKey === lastRecordedReadingKey)}
+                disabled={isSavingAnimal || (scaleConnected && (!receivedData?.stable || liveReadingKey === lastRecordedReadingKey))}
               >
                 <Plus className="h-4 w-4 mr-2" />
-                {scaleConnected ? (liveReadingKey === lastRecordedReadingKey ? "Leitura já registrada" : "Confirmar pesagem ao vivo") : "Registrar pesagem manual"}
+                {isSavingAnimal ? "Salvando classificação…" : scaleConnected ? (liveReadingKey === lastRecordedReadingKey ? "Leitura já registrada" : "Confirmar pesagem ao vivo") : "Registrar pesagem manual"}
               </Button>
             </div>
 

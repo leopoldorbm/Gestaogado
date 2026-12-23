@@ -13,8 +13,21 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { ARC968_ACTIONS, ARC968_CONTROLS, useArc968Buttons } from "@/contexts/arc968-button-context"
 
 export function Arc968ButtonConfigurator() {
-  const { profiles, activeProfile, activeProfileId, selectProfile, createProfile, updateProfile } = useArc968Buttons()
+  const {
+    profiles,
+    activeProfile,
+    activeProfileId,
+    isAuthenticated,
+    isLoading: isProfilesLoading,
+    loadError,
+    selectProfile,
+    createProfile,
+    updateProfile,
+    saveActiveProfile,
+  } = useArc968Buttons()
   const [newProfileName, setNewProfileName] = useState("")
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveMessage, setSaveMessage] = useState("")
   const [gamepadName, setGamepadName] = useState("")
   const [gamepadConnected, setGamepadConnected] = useState(false)
   const [isListening, setIsListening] = useState(false)
@@ -26,6 +39,9 @@ export function Arc968ButtonConfigurator() {
       const gamepad = Array.from(navigator.getGamepads?.() ?? []).find((item) => item?.connected)
       setGamepadConnected(Boolean(gamepad))
       setGamepadName(gamepad?.id ?? "")
+      if (gamepad && !activeProfile.gamepadId) {
+        updateProfile(activeProfile.id, { gamepadId: gamepad.id })
+      }
 
       if (!isListening || !gamepad) {
         previousPressed = new Set()
@@ -51,13 +67,31 @@ export function Arc968ButtonConfigurator() {
       window.removeEventListener("gamepadconnected", inspectGamepad)
       window.removeEventListener("gamepaddisconnected", inspectGamepad)
     }
-  }, [isListening])
+  }, [activeProfile.gamepadId, activeProfile.id, isListening, updateProfile])
 
   const handleCreateProfile = () => {
     const name = newProfileName.trim()
     if (!name) return
     createProfile(name)
     setNewProfileName("")
+    setSaveMessage("")
+  }
+
+  const handleSaveProfile = async () => {
+    setIsSaving(true)
+    setSaveMessage("")
+    try {
+      await saveActiveProfile()
+      setSaveMessage("Perfil salvo no Supabase.")
+    } catch {
+      setSaveMessage(
+        isAuthenticated
+          ? "Não foi possível salvar o perfil. Confira sua conexão e tente novamente."
+          : "Entre na sua conta para salvar os perfis ARC-968.",
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const updateMapping = (controlId: string, action: string) => {
@@ -82,12 +116,18 @@ export function Arc968ButtonConfigurator() {
         </div>
       </div>
 
-      <Alert>
-        <AlertTriangle />
-        <AlertDescription>
-          Os perfis abaixo ficam temporariamente na memória desta aba. O Supabase está conectado, mas a permissão do MCP para confirmar o esquema e gravar os perfis não está ativa neste chat; por isso, salvar está indisponível.
-        </AlertDescription>
-      </Alert>
+      {(loadError || (!isProfilesLoading && !isAuthenticated) || isProfilesLoading) && (
+        <Alert>
+          <AlertTriangle />
+          <AlertDescription>
+            {loadError
+              ? "Não foi possível carregar seus perfis. Verifique a conexão e atualize a página."
+              : isProfilesLoading
+                ? "Carregando perfis salvos…"
+                : "Entre na sua conta para sincronizar os perfis e salvá-los no Supabase."}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
         <Card>
@@ -170,10 +210,15 @@ export function Arc968ButtonConfigurator() {
               })}
             </div>
 
-            <Button type="button" disabled title="A gravação será liberada após reativar a permissão do MCP Supabase">
+            <Button type="button" onClick={handleSaveProfile} disabled={isSaving || isProfilesLoading || loadError}>
               <Save data-icon="inline-start" />
-              Salvar perfil no Supabase
+              {isSaving ? "Salvando perfil…" : "Salvar perfil no Supabase"}
             </Button>
+            {saveMessage && (
+              <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+                {saveMessage}
+              </p>
+            )}
           </CardContent>
         </Card>
 

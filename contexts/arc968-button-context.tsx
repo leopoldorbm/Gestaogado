@@ -1,6 +1,8 @@
 "use client"
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import useSWR from "swr"
+import { createClient } from "@/lib/supabase/client"
 
 export type Arc968Action = "vaca_vazia" | "vaca_cheia" | "vaca_descarte"
 
@@ -9,6 +11,8 @@ export interface Arc968Profile {
   name: string
   gamepadId: string | null
   mappings: Record<string, Arc968Action | "">
+  isActive: boolean
+  isPersisted: boolean
 }
 
 export const ARC968_ACTIONS: { value: Arc968Action; label: string }[] = [
@@ -34,43 +38,189 @@ interface Arc968ContextValue {
   profiles: Arc968Profile[]
   activeProfile: Arc968Profile
   activeProfileId: string
+  isAuthenticated: boolean
+  isLoading: boolean
+  loadError: boolean
   selectProfile: (id: string) => void
   createProfile: (name: string) => void
   updateProfile: (id: string, updates: Partial<Pick<Arc968Profile, "name" | "gamepadId" | "mappings">>) => void
+  saveActiveProfile: () => Promise<void>
 }
 
 const initialProfile: Arc968Profile = {
-  id: "veterinario",
+  id: "draft-veterinario",
   name: "Veterinário",
   gamepadId: null,
   mappings: {},
+  isActive: true,
+  isPersisted: false,
 }
 
 const Arc968Context = createContext<Arc968ContextValue | null>(null)
 
 export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
-  const [profiles, setProfiles] = useState<Arc968Profile[]>([initialProfile])
-  const [activeProfileId, setActiveProfileId] = useState(initialProfile.id)
+  const supabase = createClient()
+  const [draftProfiles, setDraftProfiles] = useState<Arc968Profile[]>([])
+  const [profileEdits, setProfileEdits] = useState<Record<string, Partial<Arc968Profile>>>({})
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
 
-  const activeProfile = profiles.find((profile) => profile.id === activeProfileId) ?? profiles[0] ?? initialProfile
+  const {
+    data: userId,
+    error: userError,
+    isLoading: isUserLoading,
+    mutate: mutateUserId,
+  } = useSWR<string | null>("arc968-auth-user", async () => {
+    const { data, error } = await supabase.auth.getSession()
+    if (error) throw error
+    return data.session?.user.id ?? null
+  })
+
+  const profileKey = userId ? `arc968-button-profiles:${userId}` : null
+  const {
+    data: savedProfiles = [],
+    error: profileError,
+    isLoading: areProfilesLoading,
+    mutate: refreshProfiles,
+  } = useSWR<Arc968Profile[]>(profileKey, async () => {
+    if (!userId) return []
+    const { data, error } = await supabase
+      .from("arc968_button_profiles")
+      .select("id, profile_name, gamepad_id, mappings, is_active")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true })
+    if (error) throw error
+    return (data ?? []).map((profile) => ({
+      id: profile.id,
+      name: profile.profile_name,
+      gamepadId: profile.gamepad_id,
+      mappings: profile.mappings as Arc968Profile["mappings"],
+      isActive: profile.is_active,
+      isPersisted: true,
+    }))
+  })
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUserId = session?.user.id ?? null
+      if (nextUserId !== userId) {
+        setDraftProfiles([])
+        setProfileEdits({})
+        setSelectedProfileId(null)
+        void mutateUserId(nextUserId, { revalidate: false })
+      }
+    })
+    return () => data.subscription.unsubscribe()
+  }, [mutateUserId, supabase, userId])
+
+  const profiles = useMemo(() => {
+    const saved = savedProfiles.map((profile) => ({ ...profile, ...profileEdits[profile.id] }))
+    const combined = [...saved, ...draftProfiles]
+    if (combined.length === 0) return [initialProfile]
+    return combined
+  }, [draftProfiles, profileEdits, savedProfiles])
+
+  const activeProfileId = profiles.some((profile) => profile.id === selectedProfileId)
+    ? selectedProfileId!
+    : profiles.find((profile) => profile.isActive)?.id ?? profiles[0].id
+  const activeProfile = profiles.find((profile) => profile.id === activeProfileId) ?? initialProfile
+
+  const createProfile = useCallback((name: string) => {
+    const nextProfile: Arc968Profile = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      gamepadId: null,
+      mappings: {},
+      isActive: false,
+      isPersisted: false,
+    }
+    setDraftProfiles((current) => [...current, nextProfile])
+    setSelectedProfileId(nextProfile.id)
+  }, [])
+
+  const updateProfile = useCallback(
+    (id: string, updates: Partial<Pick<Arc968Profile, "name" | "gamepadId" | "mappings">>) => {
+      if (draftProfiles.some((profile) => profile.id === id) || id === initialProfile.id) {
+        setDraftProfiles((current) => {
+          const source = current.length ? current : [initialProfile]
+          return source.map((profile) => (profile.id === id ? { ...profile, ...updates } : profile))
+        })
+        return
+      }
+      setProfileEdits((current) => ({ ...current, [id]: { ...current[id], ...updates } }))
+    },
+    [draftProfiles],
+  )
+
+  const saveActiveProfile = useCallback(async () => {
+    if (!userId) throw new Error("Faça login para salvar os perfis ARC-968.")
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    if (authError || !authData.user) throw new Error("Faça login para salvar os perfis ARC-968.")
+
+    const profile = profiles.find((item) => item.id === activeProfileId)
+    if (!profile) throw new Error("Selecione um perfil válido.")
+    const profileName = profile.name.trim()
+    if (!profileName || profileName.length > 80) throw new Error("O nome do perfil deve ter entre 1 e 80 caracteres.")
+
+    const { error: deactivateError } = await supabase
+      .from("arc968_button_profiles")
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .eq("user_id", authData.user.id)
+    if (deactivateError) throw deactivateError
+
+    const profileData = {
+      user_id: authData.user.id,
+      profile_name: profileName,
+      gamepad_id: profile.gamepadId,
+      mappings: profile.mappings,
+      is_active: true,
+      updated_at: new Date().toISOString(),
+    }
+    const result = profile.isPersisted
+      ? await supabase
+          .from("arc968_button_profiles")
+          .update(profileData)
+          .eq("id", profile.id)
+          .select("id")
+          .single()
+      : await supabase.from("arc968_button_profiles").insert(profileData).select("id").single()
+
+    if (result.error) throw result.error
+    setDraftProfiles((current) => current.filter((item) => item.id !== profile.id))
+    setProfileEdits((current) => {
+      const next = { ...current }
+      delete next[profile.id]
+      return next
+    })
+    setSelectedProfileId(result.data.id)
+    await refreshProfiles()
+  }, [activeProfileId, profiles, refreshProfiles, supabase, userId])
 
   const value = useMemo<Arc968ContextValue>(
     () => ({
       profiles,
       activeProfile,
       activeProfileId,
-      selectProfile: setActiveProfileId,
-      createProfile: (name) => {
-        const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}`
-        const nextProfile = { id, name, gamepadId: null, mappings: {} }
-        setProfiles((current) => [...current, nextProfile])
-        setActiveProfileId(id)
-      },
-      updateProfile: (id, updates) => {
-        setProfiles((current) => current.map((profile) => (profile.id === id ? { ...profile, ...updates } : profile)))
-      },
+      isAuthenticated: Boolean(userId),
+      isLoading: isUserLoading || areProfilesLoading,
+      loadError: Boolean(userError || profileError),
+      selectProfile: setSelectedProfileId,
+      createProfile,
+      updateProfile,
+      saveActiveProfile,
     }),
-    [profiles, activeProfile, activeProfileId],
+    [
+      profiles,
+      activeProfile,
+      activeProfileId,
+      userId,
+      isUserLoading,
+      areProfilesLoading,
+      userError,
+      profileError,
+      createProfile,
+      updateProfile,
+      saveActiveProfile,
+    ],
   )
 
   return <Arc968Context.Provider value={value}>{children}</Arc968Context.Provider>
