@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { AlertTriangle, ArrowLeft, Gamepad2, Save, Usb } from "lucide-react"
+import { AlertTriangle, ArrowLeft, Gamepad2, Plus, Save, Usb } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,11 +10,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ARC968_ACTIONS, ARC968_CONTROLS, useArc968Buttons } from "@/contexts/arc968-button-context"
+import { ARC968_CONTROLS, useArc968Buttons } from "@/contexts/arc968-button-context"
 
 export function Arc968ButtonConfigurator() {
   const {
     profiles,
+    classifications,
     activeProfile,
     activeProfileId,
     isAuthenticated,
@@ -22,10 +23,14 @@ export function Arc968ButtonConfigurator() {
     loadError,
     selectProfile,
     createProfile,
+    createClassification,
     updateProfile,
     saveActiveProfile,
   } = useArc968Buttons()
   const [newProfileName, setNewProfileName] = useState("")
+  const [newClassificationName, setNewClassificationName] = useState("")
+  const [isCreatingClassification, setIsCreatingClassification] = useState(false)
+  const [classificationMessage, setClassificationMessage] = useState("")
   const [isSaving, setIsSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState("")
   const [gamepadName, setGamepadName] = useState("")
@@ -77,6 +82,20 @@ export function Arc968ButtonConfigurator() {
     setSaveMessage("")
   }
 
+  const handleCreateClassification = async () => {
+    setIsCreatingClassification(true)
+    setClassificationMessage("")
+    try {
+      await createClassification(newClassificationName)
+      setNewClassificationName("")
+      setClassificationMessage("Classificação adicionada às opções da botoeira.")
+    } catch (error) {
+      setClassificationMessage(error instanceof Error ? error.message : "Não foi possível salvar a classificação. Tente novamente.")
+    } finally {
+      setIsCreatingClassification(false)
+    }
+  }
+
   const handleSaveProfile = async () => {
     setIsSaving(true)
     setSaveMessage("")
@@ -97,7 +116,7 @@ export function Arc968ButtonConfigurator() {
   const updateMapping = (controlId: string, action: string) => {
     const mappings = { ...activeProfile.mappings }
     if (action === "none") delete mappings[controlId]
-    else mappings[controlId] = action as (typeof ARC968_ACTIONS)[number]["value"]
+    else mappings[controlId] = action
     updateProfile(activeProfile.id, { mappings })
   }
 
@@ -121,9 +140,9 @@ export function Arc968ButtonConfigurator() {
           <AlertTriangle />
           <AlertDescription>
             {loadError
-              ? "Não foi possível carregar seus perfis. Verifique a conexão e atualize a página."
+              ? "Não foi possível carregar seus perfis e classificações. Verifique a conexão e atualize a página."
               : isProfilesLoading
-                ? "Carregando perfis salvos…"
+                ? "Carregando perfis e classificações salvos…"
                 : "Entre na sua conta para sincronizar os perfis e salvá-los no Supabase."}
           </AlertDescription>
         </Alert>
@@ -201,7 +220,7 @@ export function Arc968ButtonConfigurator() {
                       <SelectContent>
                         <SelectGroup>
                           <SelectItem value="none">Sem função</SelectItem>
-                          {ARC968_ACTIONS.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+                          {classifications.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
                         </SelectGroup>
                       </SelectContent>
                     </Select>
@@ -228,10 +247,39 @@ export function Arc968ButtonConfigurator() {
             <CardDescription>As funções atribuídas aparecem na sessão depois da identificação do animal.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            {ARC968_ACTIONS.map((item) => (
-              <div key={item.value} className="flex items-center justify-between rounded-md border px-3 py-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="arc968-new-classification">Nova classificação</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="arc968-new-classification"
+                  value={newClassificationName}
+                  maxLength={60}
+                  onChange={(event) => setNewClassificationName(event.target.value)}
+                  placeholder="Ex.: Tratamento"
+                  disabled={!isAuthenticated || isCreatingClassification}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCreateClassification}
+                  disabled={!isAuthenticated || isCreatingClassification || !newClassificationName.trim()}
+                >
+                  <Plus data-icon="inline-start" />
+                  {isCreatingClassification ? "Adicionando…" : "Adicionar"}
+                </Button>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {isAuthenticated ? "A classificação ficará disponível para mapear e selecionar nas sessões." : "Entre na sua conta para salvar classificações personalizadas."}
+              </p>
+              {classificationMessage && <p className="text-sm text-muted-foreground" role="status" aria-live="polite">{classificationMessage}</p>}
+            </div>
+            {classifications.map((item) => (
+              <div key={item.value} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
                 <span className="text-sm font-medium">{item.label}</span>
-                <Badge variant="outline">{Object.values(activeProfile.mappings).filter((value) => value === item.value).length} entradas</Badge>
+                <div className="flex items-center gap-2">
+                  {item.isCustom && <Badge variant="secondary">Personalizada</Badge>}
+                  <Badge variant="outline">{Object.values(activeProfile.mappings).filter((value) => value === item.value).length} entradas</Badge>
+                </div>
               </div>
             ))}
             <p className="text-xs leading-relaxed text-muted-foreground">O navegador expõe as entradas de gamepad em índices padronizados. Confirme o número real de botões e o mapeamento do direcional na placa antes de usar em manejo.</p>

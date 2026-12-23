@@ -22,7 +22,7 @@ import {
   AlertTriangle,
 } from "lucide-react"
 import { useScaleConnection } from "@/contexts/scale-connection-context"
-import { ARC968_ACTIONS, ARC968_CONTROLS, getArc968ActionLabel, useArc968Buttons } from "@/contexts/arc968-button-context"
+import { ARC968_CONTROLS, getArc968ActionLabel, useArc968Buttons } from "@/contexts/arc968-button-context"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 interface Session {
@@ -69,7 +69,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
   const [pendingControlId, setPendingControlId] = useState<string | null>(null)
   const [isSavingAnimal, setIsSavingAnimal] = useState(false)
   const [arc968Feedback, setArc968Feedback] = useState("Identifique o animal e selecione uma classificação ou use a botoeira configurada.")
-  const { activeProfile } = useArc968Buttons()
+  const { activeProfile, classifications } = useArc968Buttons()
 
   const [specialSituations, setSpecialSituations] = useState({
     brincosPerdidos: false,
@@ -113,7 +113,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
           if (hasAnimalIdentifier) {
             setPendingClassification(action)
             setPendingControlId(control.id)
-            setArc968Feedback(`${getArc968ActionLabel(action)} selecionada por ${control.label}.`)
+            setArc968Feedback(`${getArc968ActionLabel(action, classifications)} selecionada por ${control.label}.`)
           } else {
             setArc968Feedback("Identifique o animal antes de usar a botoeira.")
           }
@@ -125,7 +125,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
     readButtons()
     const intervalId = window.setInterval(readButtons, 100)
     return () => window.clearInterval(intervalId)
-  }, [activeProfile, hasAnimalIdentifier])
+  }, [activeProfile, classifications, hasAnimalIdentifier])
 
   const addAnimalManually = async () => {
     const liveReading = scaleConnected ? receivedData : null
@@ -175,7 +175,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
       peso_registrado: weight,
       hora_registro: new Date().toLocaleTimeString("pt-BR"),
       observacoes_animal: observacoes,
-      classificacao: pendingClassification ? getArc968ActionLabel(pendingClassification) : undefined,
+      classificacao: pendingClassification ? getArc968ActionLabel(pendingClassification, classifications) : undefined,
     }
 
     if (pendingClassification) {
@@ -203,7 +203,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
           animal_idv: finalIdv || null,
           animal_ide: finalIde || null,
           weight,
-          classification: pendingClassification,
+          classification: getArc968ActionLabel(pendingClassification, classifications),
           profile_name: activeProfile.name,
           control_id: pendingControlId,
         })
@@ -351,7 +351,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                     const nextValue = value === "none" ? "" : value
                     setPendingClassification(nextValue)
                     setPendingControlId(null)
-                    setArc968Feedback(nextValue ? `${getArc968ActionLabel(nextValue)} selecionada.` : "Nenhuma classificação selecionada.")
+                    setArc968Feedback(nextValue ? `${getArc968ActionLabel(nextValue, classifications)} selecionada.` : "Nenhuma classificação selecionada.")
                   }}
                 >
                   <SelectTrigger id="animal-classification" className="w-full" aria-label="Classificação do animal">
@@ -360,7 +360,7 @@ export function ActiveSessionDashboard({ session, onFinishSession, onBackToSessi
                   <SelectContent>
                     <SelectGroup>
                       <SelectItem value="none">Sem classificação</SelectItem>
-                      {ARC968_ACTIONS.map((action) => <SelectItem key={action.value} value={action.value}>{action.label}</SelectItem>)}
+                      {classifications.map((action) => <SelectItem key={action.value} value={action.value}>{action.label}</SelectItem>)}
                     </SelectGroup>
                   </SelectContent>
                 </Select>

@@ -4,7 +4,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import useSWR from "swr"
 import { createClient } from "@/lib/supabase/client"
 
-export type Arc968Action = "vaca_vazia" | "vaca_cheia" | "vaca_descarte"
+export type Arc968Action = string
+
+export interface Arc968Classification {
+  value: string
+  label: string
+  isCustom?: boolean
+}
 
 export interface Arc968Profile {
   id: string
@@ -36,6 +42,7 @@ export const ARC968_CONTROLS = [
 
 interface Arc968ContextValue {
   profiles: Arc968Profile[]
+  classifications: Arc968Classification[]
   activeProfile: Arc968Profile
   activeProfileId: string
   isAuthenticated: boolean
@@ -43,6 +50,7 @@ interface Arc968ContextValue {
   loadError: boolean
   selectProfile: (id: string) => void
   createProfile: (name: string) => void
+  createClassification: (name: string) => Promise<void>
   updateProfile: (id: string, updates: Partial<Pick<Arc968Profile, "name" | "gamepadId" | "mappings">>) => void
   saveActiveProfile: () => Promise<void>
 }
@@ -99,6 +107,22 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
     }))
   })
 
+  const {
+    data: customClassifications = [],
+    error: classificationError,
+    isLoading: areClassificationsLoading,
+    mutate: refreshClassifications,
+  } = useSWR<Arc968Classification[]>(userId ? `arc968-custom-classifications:${userId}` : null, async () => {
+    if (!userId) return []
+    const { data, error } = await supabase
+      .from("arc968_custom_classifications")
+      .select("id, name")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true })
+    if (error) throw error
+    return (data ?? []).map((item) => ({ value: item.id, label: item.name, isCustom: true }))
+  })
+
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       const nextUserId = session?.user.id ?? null
@@ -111,6 +135,11 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
     })
     return () => data.subscription.unsubscribe()
   }, [mutateUserId, supabase, userId])
+
+  const classifications = useMemo(
+    () => [...ARC968_ACTIONS, ...customClassifications],
+    [customClassifications],
+  )
 
   const profiles = useMemo(() => {
     const saved = savedProfiles.map((profile) => ({ ...profile, ...profileEdits[profile.id] }))
@@ -136,6 +165,33 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
     setDraftProfiles((current) => [...current, nextProfile])
     setSelectedProfileId(nextProfile.id)
   }, [])
+
+  const createClassification = useCallback(
+    async (name: string) => {
+      const normalizedName = name.trim()
+      if (!normalizedName || normalizedName.length > 60) {
+        throw new Error("Informe um nome de até 60 caracteres.")
+      }
+      if (!userId) throw new Error("Entre na sua conta para salvar classificações.")
+      if (classifications.some((item) => item.label.trim().toLocaleLowerCase("pt-BR") === normalizedName.toLocaleLowerCase("pt-BR"))) {
+        throw new Error("Já existe uma classificação com esse nome.")
+      }
+
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError || !authData.user || authData.user.id !== userId) {
+        throw new Error("Sua sessão expirou. Entre novamente para salvar a classificação.")
+      }
+
+      const { error } = await supabase.from("arc968_custom_classifications").insert({
+        user_id: authData.user.id,
+        name: normalizedName,
+      })
+      if (error?.code === "23505") throw new Error("Já existe uma classificação com esse nome.")
+      if (error) throw new Error("Não foi possível salvar a classificação. Tente novamente.")
+      await refreshClassifications()
+    },
+    [classifications, refreshClassifications, supabase, userId],
+  )
 
   const updateProfile = useCallback(
     (id: string, updates: Partial<Pick<Arc968Profile, "name" | "gamepadId" | "mappings">>) => {
@@ -198,26 +254,32 @@ export function Arc968ButtonProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Arc968ContextValue>(
     () => ({
       profiles,
+      classifications,
       activeProfile,
       activeProfileId,
       isAuthenticated: Boolean(userId),
-      isLoading: isUserLoading || areProfilesLoading,
-      loadError: Boolean(userError || profileError),
+      isLoading: isUserLoading || areProfilesLoading || areClassificationsLoading,
+      loadError: Boolean(userError || profileError || classificationError),
       selectProfile: setSelectedProfileId,
       createProfile,
+      createClassification,
       updateProfile,
       saveActiveProfile,
     }),
     [
       profiles,
+      classifications,
       activeProfile,
       activeProfileId,
       userId,
       isUserLoading,
       areProfilesLoading,
+      areClassificationsLoading,
       userError,
       profileError,
+      classificationError,
       createProfile,
+      createClassification,
       updateProfile,
       saveActiveProfile,
     ],
@@ -232,6 +294,9 @@ export function useArc968Buttons() {
   return context
 }
 
-export function getArc968ActionLabel(action: string | undefined) {
-  return ARC968_ACTIONS.find((item) => item.value === action)?.label ?? "Sem classificação"
+export function getArc968ActionLabel(
+  action: string | undefined,
+  classifications: readonly Arc968Classification[] = ARC968_ACTIONS,
+) {
+  return classifications.find((item) => item.value === action)?.label ?? "Sem classificação"
 }
